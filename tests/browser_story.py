@@ -10,12 +10,26 @@ from playwright.sync_api import sync_playwright
 
 def check(page):
     page.wait_for_function("document.querySelector('#story').dataset.stage === '0'")
+    # A wheel gesture over the map changes zoom, not the narrative stage.
+    initial_zoom = page.evaluate("map.getZoom()")
+    initial_scroll = page.evaluate("root.scrollTop")
+    page.locator("#map").hover(position={"x": 180, "y": 180})
+    page.mouse.wheel(0, -120)
+    page.wait_for_function("z => map.getZoom() > z", arg=initial_zoom)
+    zoomed = page.evaluate("map.getZoom()")
+    assert page.evaluate("root.scrollTop") == initial_scroll
+    assert page.locator("#story").get_attribute("data-stage") == "0"
+    page.mouse.wheel(0, 120)
+    page.wait_for_function("z => map.getZoom() < z", arg=zoomed)
+    assert page.evaluate("root.scrollTop") == initial_scroll
+    assert page.locator("#story").get_attribute("data-stage") == "0"
+    page.evaluate("map.stop()")
     page.evaluate("map.setZoom(map.getZoom()+1,{animate:false})")
     page.evaluate("polygons.getLayers()[0].openPopup()")
     page.wait_for_selector(".leaflet-popup-content")
     assert "VOX" in page.locator(".leaflet-popup-content").inner_text()
     before = page.evaluate("({center:map.getCenter(),zoom:map.getZoom(),id:L.stamp(map)})")
-    page.mouse.move(350,350)
+    page.locator("#steps").hover(position={"x": 100, "y": 350})
     page.mouse.wheel(0,800)
     page.wait_for_function("document.querySelector('#story').dataset.stage === '1'")
     assert page.locator("#title").inner_text() == "Espanyòmetre"
