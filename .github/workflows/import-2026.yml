@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/import-2026.yml'
+      - 'feixistometre/import_vilaweb.py'
 
 permissions:
   contents: write
