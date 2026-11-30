@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;font:15px system-ui,sans-serif;color:#20242a;background:#f8f9fa}
+#story{height:100vh;overflow-y:auto;overscroll-behavior-y:contain;display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,28%);align-items:start;scrollbar-gutter:stable}
+#visual{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:#fff;z-index:2;min-width:0;border-right:1px solid #dfe3e6}
+#header{padding:12px 18px 8px;display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #eee}
+#title{font-size:clamp(20px,3vw,30px);margin:0;line-height:1.15;letter-spacing:-.03em}
+#chapter-number{font-size:12px;color:#5a626b;white-space:nowrap;font-variant-numeric:tabular-nums}
+#map{flex:1;min-height:0;background:#e8e9e9;isolation:isolate}
+#legend{padding:10px 18px 12px;border-top:1px solid #eee;background:#fff}
+#gradient{height:8px;background:linear-gradient(to right,#fff,#000);border:1px solid #c8c8c8;border-radius:4px}
+.legend-labels{display:flex;justify-content:space-between;font-size:12px;margin:4px 0}
+#source{font-size:11px;color:#5b626a}
+#steps{min-width:0}
+.step{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:clamp(14px,2.4vw,36px);border-bottom:1px solid #e1e4e6;opacity:.5;transition:opacity .25s;background:#f8f9fa}
+.step.active{opacity:1;background:#fff}
+.step h2{font-size:clamp(21px,2.6vw,32px);letter-spacing:-.04em;line-height:1.1;margin:10px 0}
+.step .eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:#5f6972}
+.step .number{font-size:clamp(28px,4vw,42px);font-weight:750;line-height:1;margin:22px 0 6px;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.step p{line-height:1.55;margin:9px 0;overflow-wrap:anywhere}
+.step small{color:#5f6972;line-height:1.45}
+#nav{display:flex;gap:5px;flex-shrink:0}
+#nav button{font:inherit;font-size:12px;border:1px solid #ccc;border-radius:50%;width:28px;height:28px;background:#fff;color:#303030;cursor:pointer}
+#nav button[aria-current="step"]{background:#242424;color:#fff;border-color:#242424}
+#nav button:focus-visible{outline:2px solid #00a6d6;outline-offset:3px}
+.leaflet-interactive{transition:fill .45s ease,fill-opacity .3s ease}
+.leaflet-popup-content{max-height:300px;overflow:auto;min-width:180px}
+#hint{font-size:12px;margin-top:8px;color:#5b626a}
+#story:focus-visible{outline:2px solid #2687a3;outline-offset:-2px}
+@media(max-width:680px){
+ #story{display:block}
+ #visual{height:60vh;border-right:0;border-bottom:1px solid #ddd}
+ #header{padding:8px 10px}
+ #legend{padding:5px 10px}
+ .step{min-height:60vh;padding:14px 18px}
+ .step .number{margin:8px 0 4px;font-size:28px}
+ .step h2{font-size:22px;margin:5px 0}
+ .step p{margin:5px 0}
+ #hint{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div id="story" tabindex="0" aria-label="Relat cartogràfic: desplaça't per canviar d'indicador">
+ <section id="visual" aria-label="Mapa municipal persistent">
+  <header id="header"><div><div id="chapter-number"></div><h1 id="title" aria-live="polite"></h1></div><nav id="nav" aria-label="Etapes del relat"></nav></header>
+  <div id="map" aria-label="Mapa interactiu dels municipis de Catalunya"></div>
+  <footer id="legend"><div id="gradient"></div><div class="legend-labels"><span>0%</span><span id="upper"></span></div><div id="source"></div></footer>
+ </section>
+ <div id="steps"></div>
+</div>
+<script id="data" type="application/json">__STORY_DATA__</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+const {chapters,geo}=JSON.parse(document.getElementById("data").textContent);
+const root=document.getElementById("story"), steps=document.getElementById("steps"), nav=document.getElementById("nav");
+const title=document.getElementById("title"), upper=document.getElementById("upper"), source=document.getElementById("source");
+const mobile=()=>window.matchMedia("(max-width:680px)").matches;
+const reduced=()=>window.matchMedia("(prefers-reduced-motion:reduce)").matches;
+const fmt=new Intl.NumberFormat("ca-ES"), pct=new Intl.NumberFormat("ca-ES",{minimumFractionDigits:2,maximumFractionDigits:2});
+function element(tag,cls,content){const e=document.createElement(tag);if(cls)e.className=cls;if(content!==undefined)e.textContent=content;return e;}
+const panels=[],buttons=[];
+chapters.forEach((c,i)=>{
+ const panel=element("section","step");panel.dataset.index=i;panel.id="step-"+i;
+ panel.append(element("div","eyebrow","Etapa "+(i+1)+" / "+chapters.length),element("h2","",c.name),element("p","",c.description));
+ if(c.percent!==null){panel.append(element("div","number",pct.format(c.percent)+"%"),element("p","",fmt.format(c.count)+" · "+c.label));}
+ else panel.append(element("p","","Sense dades disponibles"));
+ if(c.selected.length)panel.append(element("small","","Candidatures: "+c.selected.join(", ")));
+ panel.append(element("small","",c.source),element("div","",i<chapters.length-1?"↓ Continua fent scroll":"↑ Torna enrere fent scroll"));
+ steps.append(panel);panels.push(panel);
+ const button=element("button","",String(i+1));button.type="button";button.title=c.name;button.setAttribute("aria-label",c.name);
+ button.addEventListener("click",()=>goTo(i));nav.append(button);buttons.push(button);
+});
+if(!window.L){document.getElementById("map").textContent="No s'ha pogut carregar Leaflet.";throw Error("Leaflet unavailable");}
+const map=L.map("map",{scrollWheelZoom:false,preferCanvas:false}).setView([41.75,1.65],8);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
+let active=-1;
+function stateOf(feature,i){return feature.properties.states[i];}
+function style(feature,i){return {fillColor:stateOf(feature,i).fill,fillOpacity:.84,weight:.65,color:"#555b65"};}
+function tooltip(feature,i){const node=element("span","",feature.properties.municipality+" · "+stateOf(feature,i).score);return node;}
+const polygons=L.geoJSON(geo,{
+ style:f=>style(f,0),
+ onEachFeature:(f,layer)=>{
+   layer.bindTooltip(tooltip(f,0));
+   layer.bindPopup(stateOf(f,0).popup,{maxWidth:300,autoPan:true});
+   layer.on("mouseover",()=>layer.setStyle({weight:3,color:"#00a6d6",fillOpacity:.95}));
+   layer.on("mouseout",()=>layer.setStyle(style(f,Math.max(0,active))));
+ }
+}).addTo(map);
+if(polygons.getBounds().isValid())map.fitBounds(polygons.getBounds(),{padding:[15,15]});
+function setStage(i){
+ if(i===active)return;active=i;const c=chapters[i];
+ title.textContent=c.name;document.getElementById("chapter-number").textContent="0"+(i+1)+" / 0"+chapters.length;
+ upper.textContent=pct.format(c.upper)+"%";
+ source.textContent=c.source+" · Blau grisós: sense dades";
+ polygons.eachLayer(layer=>{
+   const f=layer.feature,s=stateOf(f,i);
+   layer.setStyle(style(f,i));
+   layer.setTooltipContent(tooltip(f,i));
+   // Update even an open popup, without closing it or moving the map.
+   const popup=layer.getPopup();
+   if(popup){const autopan=popup.options.autoPan;popup.options.autoPan=false;layer.setPopupContent(s.popup);popup.options.autoPan=autopan;}
+ });
+ panels.forEach((p,j)=>p.classList.toggle("active",i===j));
+ buttons.forEach((b,j)=>{if(i===j)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
+ root.dataset.stage=i;
+}
+function goTo(i){
+ const r=root.getBoundingClientRect(),p=panels[i].getBoundingClientRect();
+ const target=root.scrollTop+p.top-r.top-(mobile()?root.clientHeight*.60:0);
+ root.scrollTo({top:Math.max(0,target),behavior:reduced()?"auto":"smooth"});
+}
+function syncStage(){
+ const r=root.getBoundingClientRect(), trigger=r.top+root.clientHeight*(mobile()?.82:.5);
+ let chosen=0;panels.forEach((p,i)=>{if(p.getBoundingClientRect().top<=trigger)chosen=i;});
+ if(root.scrollTop>0 && root.scrollTop+root.clientHeight>=root.scrollHeight-3)chosen=panels.length-1;
+ setStage(chosen);
+}
+let scheduled=false;
+function onScroll(){if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;syncStage();});}}
+const observer=new IntersectionObserver(onScroll,{root,threshold:[0,.25,.5,.75,1]});
+panels.forEach(p=>observer.observe(p));
+root.addEventListener("scroll",onScroll,{passive:true});
+new ResizeObserver(()=>{map.invalidateSize({pan:false});onScroll();}).observe(document.getElementById("map"));
+setStage(0);
+</script>
+</body></html>
