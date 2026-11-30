@@ -57,7 +57,7 @@ def load_geography(territory):
 
 # The catalogue and polygons originate from the official municipal boundary data.
 MUNICIPAL_GEOMETRY_URL = BASE + "5ryy-c5zw.geojson"
-MUNICIPAL_MAP_URL = "https://analisi.transparenciacatalunya.cat/api/v3/views/mxiy-fthq/query.geojson?accessType=DOWNLOAD"
+MUNICIPAL_MAP_URL = "https://analisi.transparenciacatalunya.cat/api/v3/views/5ryy-c5zw/query.geojson?accessType=DOWNLOAD"
 
 def normalize_municipal_geography(obj, territory):
     """Match every polygon to the official INE key; never join by name."""
