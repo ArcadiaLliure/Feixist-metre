@@ -39,3 +39,10 @@ Arquitectura modular (un únic desplegament Streamlit):
 - `app.py`: adaptador de presentació Streamlit/Folium.
 
 Aquestes fronteres permeten exposar posteriorment els serveis mitjançant una API HTTP i desplegar-los independentment si convé; no hi ha encara cap API Gateway de xarxa ni microserveis desplegats per separat.
+
+
+### Cercador territorial i scrollytelling
+
+La cerca local (mínim tres caràcters, sense distinció d'accents o majúscules) permet seleccionar un municipi pel codi INE o una comarca pel codi comarcal. El catàleg municipal oficial ja conté la relació N:1 entre municipis i comarques; no es duplica ni es fan unions per nom. Referències: [Mapa municipal de Catalunya, Dades obertes](https://analisi.transparenciacatalunya.cat/Urbanisme-infraestructures/Mapa-municipal-de-Catalunya/mxiy-fthq) i [taula oficial de correspondències d'Idescat](https://www.idescat.cat/codis/?id=50&n=84).
+
+El filtre es manté en els quatre estats del relat; els polígons no seleccionats són blancs i no interactius. Les xifres de comarca es calculen amb la suma dels numeradors dividida per la suma dels denominadors dels municipis amb dades. L'escala cromàtica global no canvia. La creu del mapa se situa sobre el punt més septentrional del perímetre seleccionat i comparteix la mateixa acció de cancel·lació que la del cercador. En cancel·lar es recupera la vista anterior. Les exportacions de Streamlit continuen incloent tot Catalunya.
