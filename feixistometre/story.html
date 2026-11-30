@@ -93,7 +93,7 @@ chapters.forEach((c,i)=>{
  button.addEventListener("click",()=>goTo(i));nav.append(button);buttons.push(button);
 });
 if(!window.L){document.getElementById("map").textContent="No s'ha pogut carregar Leaflet.";throw Error("Leaflet unavailable");}
-const map=L.map("map",{scrollWheelZoom:true,preferCanvas:false}).setView([41.75,1.65],8);
+const map=L.map("map",{scrollWheelZoom:true,doubleClickZoom:false,preferCanvas:false}).setView([41.75,1.65],8);
 // Keep wheel gestures inside the map; only the narrative column scrolls.
 map.getContainer().addEventListener("wheel", event => {
  if(event.cancelable) event.preventDefault();
@@ -118,6 +118,14 @@ const polygons=L.geoJSON(geo,{
    layer.bindPopup(stateOf(f,0).popup,{maxWidth:300,autoPan:false});
    layer.on("mouseover",()=>{if(isSelected(f))layer.setStyle({weight:3,color:"#00a6d6",fillOpacity:.95});});
    layer.on("mouseout",()=>layer.setStyle(style(f,Math.max(0,active))));
+   layer.on("dblclick",event=>{
+     L.DomEvent.stop(event.originalEvent);
+     if(!isSelected(f))return;
+     const p=f.properties;
+     if(selection?.type==="municipality" && selection.id===p.ine)return;
+     map.closePopup();
+     selectArea({type:"municipality",id:p.ine,name:p.municipality,county:p.county});
+   });
  }
 }).addTo(map);
 if(polygons.getBounds().isValid())map.fitBounds(polygons.getBounds(),{padding:[15,15],animate:false});
