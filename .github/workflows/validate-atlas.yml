@@ -1,0 +1,32 @@
+name: Valida l'atles municipal
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q app.py feixistometre tests
+      - run: python -m unittest discover -s tests -v
+      - name: Comprova la correspondència municipal amb el catàleg oficial
+        run: |
+          python - <<'PY'
+          from feixistometre.geography import load_territory
+          from feixistometre.demography import municipal_birthplaces
+          territory = load_territory()
+          data, unmatched = municipal_birthplaces(territory)
+          missing = data.loc[~data.available, "municipality"].tolist()
+          print("Sense correspondència al catàleg:", unmatched)
+          print("Sense dades:", missing)
+          assert not missing and not unmatched, "Correspondència municipal incompleta"
+          assert len(data) == 947
+          PY
