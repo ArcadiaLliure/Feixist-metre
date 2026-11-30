@@ -15,6 +15,8 @@ from .elections import REQUIRED, read_election
 
 INDEX = "https://www.vilaweb.cat/noticies/resultats-eleccions-espanyoles-2026-municipi/"
 CACHE = OUTPUT.parent / ".vilaweb-cache"
+# Excepció temporal autoritzada: escrutini pendent, mai vots zero ficticis.
+PENDING_INE = "25909"
 ALIASES = {"VOX":"VOX", "FRONT OBRER":"FO", "FRENTE OBRERO":"FO"}
 
 # Denominacions històriques de VilaWeb, verificades al seu índex del 29N.
@@ -105,13 +107,20 @@ def download(territory=None, progress=None):
                     tmp.replace(path)
                 rows.extend(chunk)
             except (ValueError,requests.RequestException) as e:
-                errors.append(f"{m.ine} {m.municipality}: {e}")
+                if (m.ine == PENDING_INE and isinstance(e, ValueError)
+                        and str(e) == "Convocatòria o escrutini no confirmat: "+m.municipality):
+                    print(f"Pendent d'escrutini: {m.ine} {m.municipality}", flush=True)
+                else:
+                    errors.append(f"{m.ine} {m.municipality}: {e}")
             done=len({r["ine"] for r in rows})
             if progress: progress(done,len(territory))
     if errors: raise ValueError(f"Importació parcial: {len(errors)} errors. "+" | ".join(errors[:30]))
     raw=pd.DataFrame(rows,columns=REQUIRED).to_csv(index=False).encode("utf-8-sig")
     checked=read_election(raw)
-    if len(territory)!=947 or set(checked.ine)!=set(territory.ine): raise ValueError("Cobertura incompleta")
+    expected, observed = set(territory.ine), set(checked.ine)
+    if len(territory)!=947 or len(expected)!=947 or observed-expected or expected-observed not in (set(), {PENDING_INE}):
+        raise ValueError("Cobertura incompleta")
+    print(f"Cobertura validada: {len(observed)}/{len(expected)} municipis", flush=True)
     return raw
 
 if __name__=="__main__":
