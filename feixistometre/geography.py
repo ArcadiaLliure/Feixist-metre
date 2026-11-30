@@ -23,7 +23,7 @@ def normalize_territory(rows):
     s = d.official_code.astype(str).str.strip()
     if not s.str.fullmatch(r"\d{5,6}").all():
         raise ValueError("Codis municipals invàlids")
-    d["ine"] = s.str.zfill(6).str[:5]
+    d["ine"] = s.str[:5]
     d["county_code"] = d.county_code.astype(str).str.zfill(2)
     if d.ine.duplicated().any() or len(d) != 947 or d[["municipality","county"]].isna().any().any():
         raise ValueError("Catàleg municipal incomplet o invàlid")
