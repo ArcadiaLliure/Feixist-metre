@@ -33,6 +33,7 @@
 #search-box{display:flex;align-items:center;gap:6px;border:1px solid #c9cdd1;border-radius:8px;background:#fff;padding:3px 7px}
 #search-box:focus-within{outline:2px solid #2687a3;outline-offset:1px}
 #search-input{font:inherit;min-width:0;flex:1;padding:6px;border:0;outline:0;background:#fff;color:#20242a}
+#search-input::-webkit-search-cancel-button{appearance:none;display:none}
 #search-clear,.map-clear-button{display:grid;place-items:center;width:25px;height:25px;border:1px solid #bec5ca;border-radius:50%;background:#fff;color:#20242a;cursor:pointer;font:700 19px/1 system-ui;padding:0;box-shadow:0 1px 5px #0002}
 #search-clear[hidden],#suggestions[hidden]{display:none}
 #suggestions{position:absolute;top:calc(100% - 2px);left:14px;right:14px;max-height:240px;overflow:auto;background:white;border:1px solid #c9cdd1;border-radius:8px;box-shadow:0 5px 16px #0002;padding:4px}
@@ -165,7 +166,7 @@ function highlightResult(index){
 }
 function renderSuggestions(){
  const q=fold(search.value);searchClear.hidden=!selection&&!search.value;
- if(q.length<3){closeSuggestions();return;}
+ if(q.length<3){results=[];closeSuggestions();return;}
  results=searchIndex.filter(x=>x.key.includes(q)).sort((a,b)=>
    Number(b.key===q)-Number(a.key===q)||Number(b.key.startsWith(q))-Number(a.key.startsWith(q))||a.name.localeCompare(b.name,"ca")).slice(0,12);
  suggestions.replaceChildren();highlight=-1;
@@ -211,7 +212,7 @@ search.addEventListener("input",renderSuggestions);
 search.addEventListener("focus",()=>{if(!selection)renderSuggestions();});
 search.addEventListener("keydown",e=>{
  if(e.key==="Escape"){e.preventDefault();if(!suggestions.hidden)closeSuggestions();else clearSelection();}
- else if(e.key==="ArrowDown"||e.key==="ArrowUp"){if(suggestions.hidden)renderSuggestions();if(!results.length)return;e.preventDefault();highlightResult(e.key==="ArrowDown"?Math.min(highlight+1,results.length-1):Math.max(0,highlight-1));}
+ else if(e.key==="ArrowDown"||e.key==="ArrowUp"){if(suggestions.hidden)renderSuggestions();if(suggestions.hidden||!results.length)return;e.preventDefault();highlightResult(e.key==="ArrowDown"?Math.min(highlight+1,results.length-1):Math.max(0,highlight-1));}
  else if(e.key==="Enter"&&!suggestions.hidden&&results.length){e.preventDefault();selectArea(results[Math.max(0,highlight)]);}
 });
 searchClear.addEventListener("click",clearSelection);
