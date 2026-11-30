@@ -19,6 +19,16 @@ CACHE = OUTPUT.parent / ".vilaweb-cache"
 PENDING_INE = "25909"
 ALIASES = {"VOX":"VOX", "FRONT OBRER":"FO", "FRENTE OBRERO":"FO"}
 
+# VilaWeb's shared "cabanes" slug points to Cabanes (Castelló), not Girona.
+# Verified provisional 29N results for INE 17030 from RTVE (100% escrutado).
+CABANES_SOURCE = "https://resultados-elecciones.rtve.es/generales/2026/congreso/catalunya/girona/cabanes/"
+def cabanes_girona():
+    votes = {"JUNTS":121, "VOX":111, "PSOE":102, "ERC":88, "PP":60,
+             "FRONT AMPLI":12, "ALHORA":7, "PACMA":4, "FO":3, "PCTC":0}
+    return [dict(ine="17030", municipality="Cabanes", election="2026-11-29-congres",
+                 party=party, votes=count, census=657, turnout=518, blank=3,
+                 null=7, source_url=CABANES_SOURCE) for party,count in votes.items()]
+
 # Denominacions històriques de VilaWeb, verificades al seu índex del 29N.
 MUNICIPAL_ALIASES = {
     "08023": "Bigues i Riells",
@@ -93,7 +103,10 @@ def download(territory=None, progress=None):
         for m in territory.itertuples(index=False):
             try:
                 path=CACHE/(m.ine+".json")
-                if path.exists():
+                if m.ine == "17030" and ELECTION == "2026-11-29-congres":
+                    # Do not reuse the incorrect cached response or ambiguous VilaWeb slug.
+                    chunk = cabanes_girona()
+                elif path.exists():
                     chunk=json.loads(path.read_text(encoding="utf8"))
                     d=read_election(pd.DataFrame(chunk,columns=REQUIRED).to_csv(index=False).encode("utf-8-sig"))
                     if set(d.ine)!={m.ine} or set(d.election)!={ELECTION}: raise ValueError("Memòria cau incorrecta")
