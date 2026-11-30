@@ -18,7 +18,7 @@ OUT = Path(__file__).resolve().parents[1] / "data" / "controls"
 # immigration, or birthplace/nationality shares, as a default confounder.
 RULES = [
     ("age", r"poblacio.*per grups d.edat", r"de 0 a 14|de 15 a 64|de 65 a 84|de 85|total", "share"),
-    ("sex", r"poblacio.*per sexe$", r"^dones$|^total$", "share"),
+    ("sex", r"^poblacio\. per sexe$", r"^dones$|^total$", "share"),
     ("education", r"nivell de formacio assolit", r"educacio primaria|primera etapa|segona etapa|educacio superior|estudis superiors", "percent"),
     ("activity", r"poblacio.*relacio amb l.activitat economica", r"ocupada|desocupada|activa|inactiva", "activity"),
     ("unemployment", r"atur registrat.*per sectors", r"^total$", "percapita"),
@@ -100,7 +100,7 @@ def derive_controls(values,meta,population):
         label=m["table"]+" · "+m["row"]
         unit=m["unit"]
         if kind=="share":
-            if fold(m["row"])=="total":
+            if fold(m["row"])=="total" or "%" in m["row"]:
                 continue
             totals=[key for key,other in meta.items() if other["table_id"]==m["table_id"]
                     and other["period"]==m["period"] and fold(other["row"])=="total"]
@@ -136,6 +136,8 @@ def derive_controls(values,meta,population):
             if re.search(r"^superficie$",fold(m["row"])):
                 continue
         v=v.replace([np.inf,-np.inf],np.nan)
+        if kind=="level" and "index" in fold(unit):
+            continue
         if v.notna().sum()<100 or v.nunique()<2:
             continue
         key="idescat_"+ident
@@ -186,6 +188,29 @@ def load_controls():
     meta=json.loads(manifest.read_text(encoding="utf-8"))
     if frame.ine.duplicated().any() or set(frame.columns)-{"ine"}!=set(meta):
         raise ValueError("Fitxer de controls o metadades inconsistent")
+    # Retain the raw snapshot but exclude redundant and irrelevant controls.
+    excluded={"idescat_f335","idescat_f401","idescat_f8"}
+    frame=frame.drop(columns=list(excluded & set(frame.columns)))
+    meta={k:v for k,v in meta.items() if k not in excluded}
+    # Independent rounding of very small affiliation counts can yield shares
+    # that do not sum to 100. Exclude large discrepancies; retain modest rounding.
+    sector_cols=[c for c,m in meta.items() if m.get("family")=="sectors"]
+    if len(sector_cols)==4:
+        complete=frame[sector_cols].notna().all(axis=1)
+        bad=complete & frame[sector_cols].sum(axis=1).sub(100).abs().gt(5)
+        frame.loc[bad,sector_cols]=np.nan
+        for c in sector_cols:
+            meta[c]["coverage"]=int(frame[c].notna().sum())
+            meta[c]["note"]="Excloses sumes sectorials que difereixen més de 5 pp del 100% (arrodoniment)."
+    ine_path=OUT/"ine_controls.csv"
+    ine_manifest=OUT/"ine_sources.json"
+    if ine_path.exists() and ine_manifest.exists():
+        extra=pd.read_csv(ine_path,dtype={"ine":str})
+        extra_meta=json.loads(ine_manifest.read_text(encoding="utf-8"))
+        if extra.ine.duplicated().any() or set(extra.columns)-{"ine"}!=set(extra_meta):
+            raise ValueError("Fitxer de controls INE inconsistent")
+        frame=frame.merge(extra,on="ine",how="left",validate="one_to_one")
+        meta.update(extra_meta)
     return frame,meta
 
 if __name__=="__main__":
