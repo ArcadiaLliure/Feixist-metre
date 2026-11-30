@@ -38,7 +38,7 @@ def build_story(geo, territory, election_scores, population, denominator="valid"
             if idx == 0:
                 features[key] = {"type": "Feature", "geometry": f["geometry"],
                                  "properties": {"ine": key, "municipality": p["municipality"],
-                                                "county": p["county"], "states": []}}
+                                                "county": p["county"], "county_code": p["county_code"], "states": []}}
                 popup = electoral_popup(row, p["score"])
             else:
                 heading = escape(str(p["municipality"]))
@@ -49,8 +49,11 @@ def build_story(geo, territory, election_scores, population, denominator="valid"
                               f"<div style='margin-top:8px;font-size:20px'><b>{escape(p['score'])}</b></div>")
                 else:
                     popup += "<div>Sense dades demogràfiques</div>"
+            valid = row["available"] and pd.notna(row["score"])
             features[key]["properties"]["states"].append(
-                {"fill": p["fill"], "score": p["score"], "popup": popup})
+                {"fill": p["fill"], "score": p["score"], "popup": popup,
+                 "count": int(row[column]) if valid else None,
+                 "total": int(row[base]) if valid else None})
         observed = scores.loc[scores["available"] & scores["score"].notna()]
         if county_code is not None:
             observed = observed.loc[observed.county_code.eq(county_code)]
