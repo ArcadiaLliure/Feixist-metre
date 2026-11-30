@@ -17,6 +17,29 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app.py feixistometre tests
       - run: python -m unittest discover -s tests -v
+      - name: Valida el laboratori amb les dades reals
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from feixistometre.geography import load_territory, load_municipal_geography
+          from feixistometre.elections import read_election, municipal, aggregate, PRESETS
+          from feixistometre.demography import municipal_birthplaces
+          from feixistometre.hypotheses import analysis_frame, global_correlations, regression, local_correlations
+          t = load_territory()
+          p, unmatched = municipal_birthplaces(t)
+          e = read_election(Path("data/elections/catalunya_2026.csv").read_bytes())
+          selected = [x for x in PRESETS["Feixistòmetre"] if x in set(e.party)]
+          m, _ = aggregate(municipal(e,"2026-11-29-congres"),t,selected)
+          d = analysis_frame(m,p)
+          assert len(d) == 946, len(d)
+          print(global_correlations(d).to_string(index=False))
+          table, contrast, r2 = regression(d)
+          print(table.to_string(), contrast, r2)
+          g = load_municipal_geography(t)
+          local = local_correlations(d,g,30)
+          assert len(local) == len(d)
+          assert local.n.eq(30).all()
+          PY
       - name: Prova real del scrollytelling amb Chromium
         run: |
           pip install playwright
