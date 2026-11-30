@@ -39,9 +39,7 @@ except Exception as e:
 
 with st.sidebar:
     st.header("Configuració de l'atles")
-    counties = territory[["county","county_code"]].drop_duplicates().sort_values("county")
-    choice = st.selectbox("Comarca (tots els mapes)", ["Totes"] + counties.county.tolist())
-    county_code = counties.set_index("county").county_code.to_dict().get(choice)
+    st.caption("El cercador del mapa filtra els quatre indicadors sense recarregar la pàgina.")
     st.header("Dades electorals")
     files = sorted(DATA.glob("*.csv"), reverse=True)
     local = st.selectbox("Convocatòria disponible", files, format_func=lambda p:p.stem) if files else None
@@ -98,14 +96,14 @@ except Exception as e:
 
 try:
     payload = build_story(geo, territory, mm, population, DENOMINATORS[den],
-                          relative, county_code, selected, election_label)
+                          relative, None, selected, election_label)
     components.html(story_html(payload), height=780, scrolling=False)
 except Exception as e:
     st.error(f"No s'ha pogut generar el relat cartogràfic: {e}")
 
-with st.expander("Taules i exportacions"):
+with st.expander("Taules i exportacions de tot Catalunya"):
     if mm is not None:
-        view = mm if county_code is None else mm[mm.county_code.eq(county_code)]
+        view = mm
         st.dataframe(view.sort_values("score", ascending=False), hide_index=True)
         st.download_button("Exporta municipis", view.to_csv(index=False).encode("utf-8-sig"), "municipis.csv")
         st.download_button("Exporta comarques", c.to_csv(index=False).encode("utf-8-sig"), "comarques.csv")
@@ -113,7 +111,7 @@ with st.expander("Taules i exportacions"):
         st.dataframe(d, hide_index=True)
         st.download_button("Exporta totes les candidatures", d.to_csv(index=False).encode("utf-8-sig"), "candidatures.csv")
     if population is not None:
-        view = population if county_code is None else population[population.county_code.eq(county_code)]
+        view = population
         st.dataframe(view, hide_index=True)
         st.download_button("Exporta dades demogràfiques", view.assign(year=SOURCE_YEAR, source_url=SOURCE_URL).to_csv(index=False).encode("utf-8-sig"), "demografia_2025.csv")
 st.caption("Indicadors electorals agregats i lloc de naixement; no classifiquen persones per ideologia, nacionalitat o identitat lingüística. Cartografia: ICGC / Generalitat de Catalunya; mapa base OpenStreetMap.")
