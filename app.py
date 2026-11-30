@@ -5,7 +5,7 @@ import streamlit as st
 from streamlit_folium import st_folium
 from feixistometre.geography import load_territory, load_geography
 from feixistometre.elections import read_election, municipal, aggregate, PRESETS, DENOMINATORS
-from feixistometre.import_rtve import download
+from feixistometre.import_vilaweb import download
 
 st.set_page_config(page_title="Feixistòmetre",layout="wide")
 st.title("Feixistòmetre")
@@ -26,16 +26,16 @@ with st.sidebar:
     local=st.selectbox("Convocatòria disponible",files,format_func=lambda p:p.stem) if files else None
     uploaded=st.file_uploader("CSV electoral canònic",type="csv")
     raw=uploaded.getvalue() if uploaded else st.session_state.get("downloaded") or (local.read_bytes() if local else None)
-    if st.button("Importa el 29N de 2026 (RTVE)"):
+    if st.button("Importa el 29N de 2026 (VilaWeb)"):
         bar=st.progress(0,text="Important els municipis…")
         try:
             raw=download(progress=lambda n,t:bar.progress(n/t,text=f"{n}/{t} municipis"))
             st.session_state["downloaded"]=raw
-            st.success("Importació validada")
+            st.success("Importació validada; consulta la cobertura de les dades.")
         except Exception as e:
             st.error(str(e))
     if raw:
-        st.download_button("Descarrega el CSV complet",raw,"resultats.csv","text/csv")
+        st.download_button("Descarrega el CSV electoral",raw,"resultats.csv","text/csv")
     den=st.selectbox("Denominador",list(DENOMINATORS))
     relative=st.radio("Escala",["Relativa","Absoluta"])=="Relativa"
 
@@ -58,7 +58,10 @@ election=st.sidebar.selectbox("Elecció",sorted(data.election.unique(),reverse=T
 d=data[data.election.eq(election)]
 parties=sorted(d.party.unique())
 m=municipal(data,election)
-st.caption(f"Font electoral: {d.source_url.iloc[0].split('/')[2] if '://' in d.source_url.iloc[0] else d.source_url.iloc[0]}. Resultats del 29N provisionals si procedeixen de RTVE.")
+st.caption(f"Font electoral: {d.source_url.iloc[0].split('/')[2] if '://' in d.source_url.iloc[0] else d.source_url.iloc[0]}. Resultats provisionals del 29N.")
+missing_municipalities = territory.loc[~territory.ine.isin(d.ine), "municipality"].tolist()
+if missing_municipalities:
+    st.warning(f"Cobertura parcial: {len(territory)-len(missing_municipalities)}/{len(territory)} municipis. Sense dades: " + ", ".join(missing_municipalities) + ". Els totals i percentatges es calculen només sobre els municipis disponibles; les comarques incompletes no es pinten.")
 
 def render(name):
     selected=st.multiselect("Candidatures de l’indicador",parties,default=[p for p in PRESETS[name] if p in parties],key=name)
