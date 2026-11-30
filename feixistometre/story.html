@@ -29,6 +29,17 @@
 #nav button:focus-visible{outline:2px solid #00a6d6;outline-offset:3px}
 .leaflet-interactive{transition:fill .45s ease,fill-opacity .3s ease}
 .leaflet-popup-content{max-height:300px;overflow:auto;min-width:180px}
+#search-wrap{position:relative;z-index:10;padding:8px 14px;background:white;border-bottom:1px solid #eee}
+#search-box{display:flex;align-items:center;gap:6px;border:1px solid #c9cdd1;border-radius:8px;background:#fff;padding:3px 7px}
+#search-box:focus-within{outline:2px solid #2687a3;outline-offset:1px}
+#search-input{font:inherit;min-width:0;flex:1;padding:6px;border:0;outline:0;background:#fff;color:#20242a}
+#search-clear,.map-clear-button{display:grid;place-items:center;width:25px;height:25px;border:1px solid #bec5ca;border-radius:50%;background:#fff;color:#20242a;cursor:pointer;font:700 19px/1 system-ui;padding:0;box-shadow:0 1px 5px #0002}
+#search-clear[hidden],#suggestions[hidden]{display:none}
+#suggestions{position:absolute;top:calc(100% - 2px);left:14px;right:14px;max-height:240px;overflow:auto;background:white;border:1px solid #c9cdd1;border-radius:8px;box-shadow:0 5px 16px #0002;padding:4px}
+.suggestion{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:0;background:white;text-align:left;padding:9px;color:#20242a;font:inherit;cursor:pointer;border-radius:4px}
+.suggestion[aria-selected="true"],.suggestion:hover{background:#e8f1f5}
+.suggestion small{color:#5f6972;font-size:12px}
+#scope{font-size:12px;color:#555;margin:5px 2px 0}
 #hint{font-size:12px;margin-top:8px;color:#5b626a}
 #story:focus-visible{outline:2px solid #2687a3;outline-offset:-2px}
 @media(max-width:680px){
@@ -49,6 +60,10 @@
 <div id="story" tabindex="0" aria-label="Relat cartogràfic: desplaça't per canviar d'indicador">
  <section id="visual" aria-label="Mapa municipal persistent">
   <header id="header"><div><div id="chapter-number"></div><h1 id="title" aria-live="polite"></h1></div><nav id="nav" aria-label="Etapes del relat"></nav></header>
+  <div id="search-wrap">
+   <div id="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" role="combobox" aria-label="Cerca un municipi o una comarca" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false" placeholder="Cerca un municipi o una comarca…" autocomplete="off" spellcheck="false"><button id="search-clear" type="button" aria-label="Cancel·la la selecció" hidden>×</button></div>
+   <div id="suggestions" role="listbox" hidden></div><div id="scope" aria-live="polite">Tot Catalunya · escriu almenys 3 caràcters</div>
+  </div>
   <div id="map" aria-label="Mapa interactiu dels municipis de Catalunya"></div>
   <footer id="legend"><div id="gradient"></div><div class="legend-labels"><span>0%</span><span id="upper"></span></div><div id="source"></div></footer>
  </section>
@@ -65,12 +80,11 @@ const mobile=()=>window.matchMedia("(max-width:680px)").matches;
 const reduced=()=>window.matchMedia("(prefers-reduced-motion:reduce)").matches;
 const fmt=new Intl.NumberFormat("ca-ES"), pct=new Intl.NumberFormat("ca-ES",{minimumFractionDigits:2,maximumFractionDigits:2});
 function element(tag,cls,content){const e=document.createElement(tag);if(cls)e.className=cls;if(content!==undefined)e.textContent=content;return e;}
-const panels=[],buttons=[];
+const panels=[],buttons=[],statNodes=[];
 chapters.forEach((c,i)=>{
  const panel=element("section","step");panel.dataset.index=i;panel.id="step-"+i;
  panel.append(element("div","eyebrow","Etapa "+(i+1)+" / "+chapters.length),element("h2","",c.name),element("p","",c.description));
- if(c.percent!==null){panel.append(element("div","number",pct.format(c.percent)+"%"),element("p","",fmt.format(c.count)+" · "+c.label));}
- else panel.append(element("p","","Sense dades disponibles"));
+ const stat=element("div","chapter-stat");panel.append(stat);statNodes.push(stat);
  if(c.selected.length)panel.append(element("small","","Candidatures: "+c.selected.join(", ")));
  panel.append(element("small","",c.source),element("div","",i<chapters.length-1?"↓ Continua fent scroll":"↑ Torna enrere fent scroll"));
  steps.append(panel);panels.push(panel);
@@ -80,37 +94,128 @@ chapters.forEach((c,i)=>{
 if(!window.L){document.getElementById("map").textContent="No s'ha pogut carregar Leaflet.";throw Error("Leaflet unavailable");}
 const map=L.map("map",{scrollWheelZoom:false,preferCanvas:false}).setView([41.75,1.65],8);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
-let active=-1;
+let active=-1, selection=null, clearMarker=null, previousView=null;
 function stateOf(feature,i){return feature.properties.states[i];}
-function style(feature,i){return {fillColor:stateOf(feature,i).fill,fillOpacity:.84,weight:.65,color:"#555b65"};}
+function isSelected(feature){
+ const p=feature.properties;
+ return !selection || (selection.type==="municipality" ? p.ine===selection.id : p.county_code===selection.id);
+}
+function style(feature,i){
+ if(!isSelected(feature))return {fillColor:"#ffffff",fillOpacity:1,weight:.5,color:"#d1d5d9"};
+ return {fillColor:stateOf(feature,i).fill,fillOpacity:selection?1:.84,weight:selection?1.2:.65,color:"#555b65"};
+}
 function tooltip(feature,i){const node=element("span","",feature.properties.municipality+" · "+stateOf(feature,i).score);return node;}
 const polygons=L.geoJSON(geo,{
  style:f=>style(f,0),
  onEachFeature:(f,layer)=>{
    layer.bindTooltip(tooltip(f,0));
-   layer.bindPopup(stateOf(f,0).popup,{maxWidth:300,autoPan:true});
-   layer.on("mouseover",()=>layer.setStyle({weight:3,color:"#00a6d6",fillOpacity:.95}));
+   layer.bindPopup(stateOf(f,0).popup,{maxWidth:300,autoPan:false});
+   layer.on("mouseover",()=>{if(isSelected(f))layer.setStyle({weight:3,color:"#00a6d6",fillOpacity:.95});});
    layer.on("mouseout",()=>layer.setStyle(style(f,Math.max(0,active))));
  }
 }).addTo(map);
-if(polygons.getBounds().isValid())map.fitBounds(polygons.getBounds(),{padding:[15,15]});
+if(polygons.getBounds().isValid())map.fitBounds(polygons.getBounds(),{padding:[15,15],animate:false});
+function refreshStats(){
+ chapters.forEach((c,i)=>{
+   let count=c.count,percent=c.percent;
+   if(selection){
+     let numerator=0,denominator=0,available=0;
+     for(const f of geo.features){if(!isSelected(f))continue;const state=stateOf(f,i);
+       if(state.count!==null && state.total!==null){numerator+=state.count;denominator+=state.total;available++;}}
+     count=available?numerator:null;percent=denominator>0?100*numerator/denominator:null;
+   }
+   const node=statNodes[i];node.replaceChildren();
+   if(selection)node.append(element("small","",selection.name));
+   if(percent!==null)node.append(element("div","number",pct.format(percent)+"%"),element("p","",fmt.format(count)+" · "+c.label));
+   else node.append(element("p","","Sense dades disponibles"));
+ });
+}
+function applyStyles(i){
+ polygons.eachLayer(layer=>{
+   const f=layer.feature,s=stateOf(f,i),visible=isSelected(f);
+   layer.setStyle(style(f,i));
+   const path=layer.getElement();if(path)path.style.pointerEvents=visible?"":"none";
+   if(!visible){layer.closePopup();layer.closeTooltip();}
+   layer.setTooltipContent(tooltip(f,i));
+   const popup=layer.getPopup();
+   if(popup){layer.setPopupContent(s.popup);}
+ });
+}
 function setStage(i){
  if(i===active)return;active=i;const c=chapters[i];
  title.textContent=c.name;document.getElementById("chapter-number").textContent="0"+(i+1)+" / 0"+chapters.length;
  upper.textContent=pct.format(c.upper)+"%";
  source.textContent=c.source+" · Blau grisós: sense dades";
- polygons.eachLayer(layer=>{
-   const f=layer.feature,s=stateOf(f,i);
-   layer.setStyle(style(f,i));
-   layer.setTooltipContent(tooltip(f,i));
-   // Update even an open popup, without closing it or moving the map.
-   const popup=layer.getPopup();
-   if(popup){const autopan=popup.options.autoPan;popup.options.autoPan=false;layer.setPopupContent(s.popup);popup.options.autoPan=autopan;}
- });
+ applyStyles(i);
  panels.forEach((p,j)=>p.classList.toggle("active",i===j));
  buttons.forEach((b,j)=>{if(i===j)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
  root.dataset.stage=i;
 }
+const search=document.getElementById("search-input"), suggestions=document.getElementById("suggestions"), searchClear=document.getElementById("search-clear"), scope=document.getElementById("scope");
+const fold=v=>String(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[’‘]/g,"'").trim();
+const municipalities=geo.features.map(f=>({type:"municipality",id:f.properties.ine,name:f.properties.municipality,county:f.properties.county}));
+const countyIndex=new Map();geo.features.forEach(f=>{const p=f.properties;countyIndex.set(p.county_code,{type:"county",id:p.county_code,name:p.county,county:"Comarca"});});
+const searchIndex=[...municipalities,...countyIndex.values()].map(item=>({...item,key:fold(item.name)}));
+let results=[],highlight=-1;
+function closeSuggestions(){suggestions.hidden=true;search.setAttribute("aria-expanded","false");search.removeAttribute("aria-activedescendant");highlight=-1;}
+function highlightResult(index){
+ highlight=index;const opts=[...suggestions.querySelectorAll('[role="option"]')];
+ opts.forEach((opt,i)=>opt.setAttribute("aria-selected",String(i===index)));
+ if(opts[index]){search.setAttribute("aria-activedescendant",opts[index].id);opts[index].scrollIntoView({block:"nearest"});}
+}
+function renderSuggestions(){
+ const q=fold(search.value);searchClear.hidden=!selection&&!search.value;
+ if(q.length<3){closeSuggestions();return;}
+ results=searchIndex.filter(x=>x.key.includes(q)).sort((a,b)=>
+   Number(b.key===q)-Number(a.key===q)||Number(b.key.startsWith(q))-Number(a.key.startsWith(q))||a.name.localeCompare(b.name,"ca")).slice(0,12);
+ suggestions.replaceChildren();highlight=-1;
+ if(!results.length)suggestions.append(element("div","suggestion","Cap resultat"));
+ results.forEach((item,i)=>{
+   const option=element("button","suggestion");option.type="button";option.id="result-"+i;option.setAttribute("role","option");option.setAttribute("aria-selected","false");
+   option.append(element("span","",item.name),element("small","",item.type==="county"?"Comarca":"Municipi · "+item.county));
+   option.addEventListener("mousedown",e=>e.preventDefault());
+   option.addEventListener("click",()=>selectArea(item));suggestions.append(option);
+ });
+ suggestions.hidden=false;search.setAttribute("aria-expanded","true");
+}
+function northVertex(layers){
+ let best=null;
+ function visit(coords){if(typeof coords[0]==="number"){if(!best||coords[1]>best[1])best=coords;return;}coords.forEach(visit);}
+ layers.forEach(l=>visit(l.feature.geometry.coordinates));
+ return best?[best[1],best[0]]:null;
+}
+function clearSelection(){
+ if(clearMarker){clearMarker.remove();clearMarker=null;}
+ selection=null;search.value="";searchClear.hidden=true;closeSuggestions();
+ scope.textContent="Tot Catalunya · escriu almenys 3 caràcters";root.dataset.selection="";
+ applyStyles(Math.max(0,active));refreshStats();
+ if(previousView){map.setView(previousView.center,previousView.zoom,{animate:false});previousView=null;}
+}
+function selectArea(item){
+ if(!selection)previousView={center:map.getCenter(),zoom:map.getZoom()};
+ if(clearMarker){clearMarker.remove();clearMarker=null;}
+ selection=item;search.value=item.name;searchClear.hidden=false;closeSuggestions();
+ scope.textContent=(item.type==="county"?"Comarca: ":"Municipi: ")+item.name;root.dataset.selection=item.type+":"+item.id;
+ const selectedLayers=polygons.getLayers().filter(l=>isSelected(l.feature));
+ applyStyles(Math.max(0,active));refreshStats();
+ const bounds=L.featureGroup(selectedLayers).getBounds();
+ if(bounds.isValid())map.fitBounds(bounds,{padding:[40,40],maxZoom:13,animate:false});
+ const point=northVertex(selectedLayers);
+ if(point){
+   const b=element("button","map-clear-button","×");b.type="button";b.setAttribute("aria-label","Cancel·la la selecció al mapa");b.title="Cancel·la la selecció";
+   L.DomEvent.disableClickPropagation(b);b.addEventListener("click",clearSelection);
+   clearMarker=L.marker(point,{icon:L.divIcon({className:"map-clear-icon",html:b,iconSize:[25,25],iconAnchor:[12,12]}),keyboard:false,zIndexOffset:1000}).addTo(map);
+ }
+}
+search.addEventListener("input",renderSuggestions);
+search.addEventListener("focus",()=>{if(!selection)renderSuggestions();});
+search.addEventListener("keydown",e=>{
+ if(e.key==="Escape"){e.preventDefault();if(!suggestions.hidden)closeSuggestions();else clearSelection();}
+ else if(e.key==="ArrowDown"||e.key==="ArrowUp"){if(suggestions.hidden)renderSuggestions();if(!results.length)return;e.preventDefault();highlightResult(e.key==="ArrowDown"?Math.min(highlight+1,results.length-1):Math.max(0,highlight-1));}
+ else if(e.key==="Enter"&&!suggestions.hidden&&results.length){e.preventDefault();selectArea(results[Math.max(0,highlight)]);}
+});
+searchClear.addEventListener("click",clearSelection);
+document.addEventListener("pointerdown",e=>{if(!document.getElementById("search-wrap").contains(e.target))closeSuggestions();});
 function goTo(i){
  const r=root.getBoundingClientRect(),p=panels[i].getBoundingClientRect();
  const target=root.scrollTop+p.top-r.top-(mobile()?root.clientHeight*.60:0);
@@ -128,6 +233,7 @@ const observer=new IntersectionObserver(onScroll,{root,threshold:[0,.25,.5,.75,1
 panels.forEach(p=>observer.observe(p));
 root.addEventListener("scroll",onScroll,{passive:true});
 new ResizeObserver(()=>{map.invalidateSize({pan:false});onScroll();}).observe(document.getElementById("map"));
+refreshStats();
 setStage(0);
 </script>
 </body></html>
