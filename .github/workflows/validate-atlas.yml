@@ -17,6 +17,11 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app.py feixistometre tests
       - run: python -m unittest discover -s tests -v
+      - name: Prova real del scrollytelling amb Chromium
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          python tests/browser_story.py
       - name: Comprova la correspondència municipal amb el catàleg oficial
         run: |
           python - <<'PY'
