@@ -9,7 +9,7 @@ from feixistometre.map_ui import municipal_map, electoral_popup
 from feixistometre.demography import municipal_birthplaces, birthplace_indicator, INDICATORS, SOURCE_URL, SOURCE_YEAR
 
 st.set_page_config(page_title="Feixistòmetre",layout="wide")
-st.title("Feixistòmetre")
+st.title("Feixistòmetre", anchor=False)
 st.caption("Atles electoral i demogràfic de Catalunya · 947 municipis")
 st.markdown("[Feixistòmetre](#feixistometre) · [Espanyòmetre](#espanyometre) · [Catalanòmetre](#catalanometre) · [Estranjòmetre](#estranjometre)")
 st.caption("Desplaça't cap avall per explorar els quatre mapes. Fes servir els controls + i − per ampliar-los.")
@@ -21,7 +21,7 @@ st.markdown("""
     to { opacity: 1; transform: translateY(0); }
   }
   @media (prefers-reduced-motion: no-preference) {
-    [data-testid="stHeading"] { animation: map-heading-reveal linear both;
+    [data-testid="stHeading"], [data-testid="stElementContainer"]:has(iframe) { animation: map-heading-reveal linear both;
       animation-timeline: view(); animation-range: entry 0% entry 100%; }
   }
 }
@@ -153,7 +153,7 @@ def render_demography(name):
     total = observed.population.sum()
     b.metric("Percentatge ponderat", f"{100 * observed[column].sum() / total:.2f}%" if total else "—")
     z.metric("Municipis amb dades", f"{len(observed)}/{len(territory)}")
-    st.caption("Els recomptes originals poden estar arrodonits independentment. El denominador és la població total publicada, no el cens electoral.")
+    st.caption("El denominador és la població total publicada, no el cens electoral.")
     counties = territory[["county", "county_code"]].drop_duplicates().sort_values("county")
     choice = st.selectbox("Filtra per comarca (opcional)", ["Totes"] + counties.county.tolist(), key="demo_filter_" + name)
     county_code = counties.set_index("county").county_code.to_dict().get(choice)
