@@ -5,3 +5,7 @@ streamlit-folium>=0.23,<1
 requests>=2.32,<3
 beautifulsoup4>=4.12,<5
 shapely>=2,<3
+numpy>=1.26,<3
+scipy>=1.12,<2
+statsmodels>=0.14,<1
+altair>=5,<7
