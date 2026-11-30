@@ -20,11 +20,20 @@ def name_key(name):
     """Normalize typographical variants and postposed articles; no fuzzy matching."""
     name = unicodedata.normalize("NFC", str(name)).casefold().strip()
     name = name.replace("’", "'").replace("‘", "'")
-    match = re.fullmatch(r"(.+),\s*(el|la|els|les|l')", name)
+    match = re.fullmatch(r"(.+),\s*(el|la|els|les|es|l')", name)
     if match:
         base, article = match.groups()
         name = article + ("" if article == "l'" else " ") + base
-    return " ".join(name.split())
+    name = " ".join(name.split())
+    # Explicit municipality renamings reported by the official catalogue comparison.
+    aliases = {
+        "castell d'aro, platja d'aro i s'agaró": "castell-platja d'aro",
+        "masarac i vilarnadal": "masarac",
+        "palamós i sant joan": "palamós",
+        "la bisbal de montsant": "la bisbal de falset",
+        "les piles": "les piles de gaià",
+    }
+    return aliases.get(name, name)
 
 def read_birthplaces(path=SOURCE_FILE):
     raw = pd.read_csv(path, sep=";", encoding="utf-8-sig", dtype=str)
