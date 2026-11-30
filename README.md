@@ -46,3 +46,12 @@ Aquestes fronteres permeten exposar posteriorment els serveis mitjançant una AP
 La cerca local (mínim tres caràcters, sense distinció d'accents o majúscules) permet seleccionar un municipi pel codi INE o una comarca pel codi comarcal. El catàleg municipal oficial ja conté la relació N:1 entre municipis i comarques; no es duplica ni es fan unions per nom. Referències: [Mapa municipal de Catalunya, Dades obertes](https://analisi.transparenciacatalunya.cat/Urbanisme-infraestructures/Mapa-municipal-de-Catalunya/mxiy-fthq) i [taula oficial de correspondències d'Idescat](https://www.idescat.cat/codis/?id=50&n=84).
 
 El filtre es manté en els quatre estats del relat; els polígons no seleccionats són blancs i no interactius. Les xifres de comarca es calculen amb la suma dels numeradors dividida per la suma dels denominadors dels municipis amb dades. L'escala cromàtica global no canvia. La creu del mapa se situa sobre el punt més septentrional del perímetre seleccionat i comparteix la mateixa acció de cancel·lació que la del cercador. En cancel·lar es recupera la vista anterior. Les exportacions de Streamlit continuen incloent tot Catalunya.
+
+
+### Laboratori d'hipòtesis
+
+La pestanya nova creua per codi INE les dades electorals i les proporcions de població per lloc de naixement (Idescat 2025). La mostra és comuna als dos predictors i exclou denominadors nuls i observacions absents. Permet escollir Pearson ordinari o ponderat pel denominador electoral; Spearman i les rectes dels diagrames són sempre no ponderats.
+
+Els dos mapes de Pearson local són comparables (escala fixa −1 a +1). Cada municipi amb dades és el centre d'una finestra adaptativa dels k municipis amb dades més propers, incloent-hi ell mateix; per defecte k=30. La distància és entre centroides sobre una esfera. Una finestra de variància nul·la queda sense resultat. Les finestres se solapen: no són contrastos locals de significació ni efectes causals.
+
+La regressió OLS/WLS utilitza percentatges en punts percentuals i pren com a categoria de referència els nascuts a Catalunya. Es poden afegir controls de log-població, participació i efectes fixos comarcals. El contrast de Wald compara el coeficient de nascuts a la resta d'Espanya amb el de nascuts a l'estranger. La covariància HC3 no corregeix l'autocorrelació espacial: els intervals i p-valors són nominals, exploratoris. No es pot inferir el vot individual ni la causalitat de les associacions municipals. Les dades electorals i demogràfiques no corresponen al mateix any.
