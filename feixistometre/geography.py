@@ -54,3 +54,43 @@ def load_geography(territory):
     if len(codes)!=43 or set(codes)!=set(territory.county_code):
         raise ValueError("Cartografia comarcal incompleta")
     return {"type":"FeatureCollection","features":features}
+
+# The catalogue and polygons originate from the official municipal boundary data.
+MUNICIPAL_GEOMETRY_URL = BASE + "5ryy-c5zw.geojson"
+MUNICIPAL_MAP_URL = "https://analisi.transparenciacatalunya.cat/api/v3/views/mxiy-fthq/query.geojson?accessType=DOWNLOAD"
+
+def normalize_municipal_geography(obj, territory):
+    """Match every polygon to the official INE key; never join by name."""
+    catalog = territory.set_index("ine").to_dict("index")
+    features, seen = [], set()
+    for f in obj["features"]:
+        p = {k.lower(): v for k, v in f["properties"].items()}
+        code = str(p["codimuni"]).strip()
+        if len(code) not in (5, 6) or not code.isdigit():
+            raise ValueError("Codi de geometria municipal invàlid: " + code)
+        ine = code[:5]
+        if ine not in catalog or ine in seen:
+            raise ValueError("Geometria municipal desconeguda o duplicada: " + ine)
+        geom = shape(f["geometry"])
+        if (geom.is_empty or geom.geom_type not in ("Polygon", "MultiPolygon")
+                or not geom.is_valid or not (-1 < geom.bounds[0] < 5 and 39 < geom.bounds[1] < 44)):
+            raise ValueError("Geometria municipal invàlida: " + ine)
+        geom = geom.simplify(0.00015, preserve_topology=True)
+        features.append({"type": "Feature", "properties": {"ine": ine, **catalog[ine]},
+                         "geometry": mapping(geom)})
+        seen.add(ine)
+    if seen != set(catalog):
+        raise ValueError("Cartografia municipal incompleta")
+    return {"type": "FeatureCollection", "features": features}
+
+def load_municipal_geography(territory):
+    local = DATA / "municipis.geojson"
+    if local.exists():
+        return normalize_municipal_geography(json.loads(local.read_text(encoding="utf8")), territory)
+    errors = []
+    for url, params in [(MUNICIPAL_GEOMETRY_URL, {"$limit": 2000}), (MUNICIPAL_MAP_URL, None)]:
+        try:
+            return normalize_municipal_geography(fetch(url, params), territory)
+        except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+            errors.append(str(e))
+    raise ValueError("No s'ha pogut obtenir la cartografia municipal: " + " | ".join(errors))
