@@ -7,6 +7,7 @@ from feixistometre.elections import read_election, municipal, PRESETS, DENOMINAT
 from feixistometre.import_vilaweb import download
 from feixistometre.demography import municipal_birthplaces, SOURCE_URL, SOURCE_YEAR
 from feixistometre.story import build_story, story_html
+from feixistometre.lab_ui import render_lab
 
 st.set_page_config(page_title="Feixistòmetre", layout="wide")
 st.markdown("""
@@ -94,24 +95,33 @@ try:
 except Exception as e:
     st.sidebar.error(f"Dades demogràfiques no disponibles: {e}")
 
-try:
-    payload = build_story(geo, territory, mm, population, DENOMINATORS[den],
-                          relative, None, selected, election_label)
-    components.html(story_html(payload), height=780, scrolling=False)
-except Exception as e:
-    st.error(f"No s'ha pogut generar el relat cartogràfic: {e}")
+atlas_tab, lab_tab = st.tabs(["Atles", "Laboratori d'hipòtesis"])
+with atlas_tab:
+    try:
+        payload = build_story(geo, territory, mm, population, DENOMINATORS[den],
+                              relative, None, selected, election_label)
+        components.html(story_html(payload), height=780, scrolling=False)
+    except Exception as e:
+        st.error(f"No s'ha pogut generar el relat cartogràfic: {e}")
 
-with st.expander("Taules i exportacions de tot Catalunya"):
-    if mm is not None:
-        view = mm
-        st.dataframe(view.sort_values("score", ascending=False), hide_index=True)
-        st.download_button("Exporta municipis", view.to_csv(index=False).encode("utf-8-sig"), "municipis.csv")
-        st.download_button("Exporta comarques", c.to_csv(index=False).encode("utf-8-sig"), "comarques.csv")
-    if d is not None:
-        st.dataframe(d, hide_index=True)
-        st.download_button("Exporta totes les candidatures", d.to_csv(index=False).encode("utf-8-sig"), "candidatures.csv")
-    if population is not None:
-        view = population
-        st.dataframe(view, hide_index=True)
-        st.download_button("Exporta dades demogràfiques", view.assign(year=SOURCE_YEAR, source_url=SOURCE_URL).to_csv(index=False).encode("utf-8-sig"), "demografia_2025.csv")
+    with st.expander("Taules i exportacions de tot Catalunya"):
+        if mm is not None:
+            view = mm
+            st.dataframe(view.sort_values("score", ascending=False), hide_index=True)
+            st.download_button("Exporta municipis", view.to_csv(index=False).encode("utf-8-sig"), "municipis.csv")
+            st.download_button("Exporta comarques", c.to_csv(index=False).encode("utf-8-sig"), "comarques.csv")
+        if d is not None:
+            st.dataframe(d, hide_index=True)
+            st.download_button("Exporta totes les candidatures", d.to_csv(index=False).encode("utf-8-sig"), "candidatures.csv")
+        if population is not None:
+            view = population
+            st.dataframe(view, hide_index=True)
+            st.download_button("Exporta dades demogràfiques", view.assign(year=SOURCE_YEAR, source_url=SOURCE_URL).to_csv(index=False).encode("utf-8-sig"), "demografia_2025.csv")
+
+with lab_tab:
+    try:
+        render_lab(mm, population, geo, DENOMINATORS[den], selected, election_label)
+    except Exception as e:
+        st.error(f"No s'ha pogut calcular el laboratori: {e}")
+
 st.caption("Indicadors electorals agregats i lloc de naixement; no classifiquen persones per ideologia, nacionalitat o identitat lingüística. Cartografia: ICGC / Generalitat de Catalunya; mapa base OpenStreetMap.")
