@@ -3,8 +3,9 @@ import pandas as pd
 import folium
 import streamlit as st
 from streamlit_folium import st_folium
-from feixistometre.geography import load_territory, load_geography
-from feixistometre.elections import read_election, municipal, aggregate, PRESETS, DENOMINATORS
+from feixistometre.geography import load_territory, load_geography, load_municipal_geography
+from feixistometre.map_service import indicator, choropleth
+from feixistometre.elections import read_election, municipal, PRESETS, DENOMINATORS
 from feixistometre.import_vilaweb import download
 
 st.set_page_config(page_title="Feixistòmetre",layout="wide")
@@ -19,6 +20,10 @@ def territory_data():
 @st.cache_data(ttl=86400)
 def geography_data(t):
     return load_geography(t)
+
+@st.cache_data(ttl=86400)
+def municipal_geography_data(t):
+    return load_municipal_geography(t)
 
 with st.sidebar:
     st.header("Dades electorals")
@@ -71,42 +76,58 @@ def render(name):
     if not selected:
         st.info("Selecciona les candidatures que vols incloure. No s'ha fixat cap criteri per defecte al Catalanòmetre.")
         return
-    mm,c=aggregate(m,territory,selected,DENOMINATORS[den])
+    mm,c=indicator(m,territory,selected,DENOMINATORS[den])
     observed=mm[mm.available]
     a,b,z=st.columns(3)
     a.metric("Vots seleccionats",int(observed.group_votes.sum()))
     denom=observed[DENOMINATORS[den]].sum()
     b.metric("Percentatge",f"{100*observed.group_votes.sum()/denom:.2f}%" if denom else "—")
     z.metric("Municipis",f"{len(observed)}/{len(territory)}")
-    maximum=c.map_score.max()
-    upper=float(maximum) if relative and pd.notna(maximum) and maximum>0 else 100.
-    lookup=c.set_index("county_code").to_dict("index")
-    features=[]
-    for f in geo["features"]:
-        p=f["properties"].copy()
-        row=lookup[p["county_code"]]
-        score=row["map_score"]
-        v=round(255*(1-min(1,max(0,float(score)/upper)))) if pd.notna(score) else None
-        p["fill"]=f"#{v:02x}{v:02x}{v:02x}" if v is not None else "#a8b9c8"
-        p["score"]=f"{score:.2f}%" if pd.notna(score) else "Sense cobertura completa"
-        p["coverage"]=f"{row['observed']}/{row['expected']}"
-        p["label"]=p["county_code"]+" · "+p["county"]
-        features.append({"type":"Feature","properties":p,"geometry":f["geometry"]})
-    st.caption(f"Blanc = 0%; negre = {upper:.2f}%; blau grisós = dades incompletes.")
-    fmap=folium.Map(location=[41.75,1.65],zoom_start=8,tiles="CartoDB positron")
-    layer=folium.GeoJson({"type":"FeatureCollection","features":features},style_function=lambda f:{"fillColor":f["properties"]["fill"],"fillOpacity":.9,"weight":1,"color":"#666"},highlight_function=lambda f:{"weight":3},tooltip=folium.GeoJsonTooltip(fields=["label","score","coverage"],aliases=["Comarca","Indicador","Municipis"]),popup=folium.GeoJsonPopup(fields=["label","score","coverage"])).add_to(fmap)
-    fmap.fit_bounds(layer.get_bounds())
-    event=st_folium(fmap,key="map_"+name,height=550,use_container_width=True,returned_objects=["last_object_clicked_tooltip"])
     import re
-    opts=["Totes"]+c.sort_values("county").county.tolist()
-    selection_key="county_"+name
-    clicked=(event or {}).get("last_object_clicked_tooltip")
-    if clicked and clicked!=st.session_state.get("last_"+name):
-        match=re.search(r"(\d{2})\s*·",str(clicked))
-        if match and match.group(1) in lookup:
-            st.session_state[selection_key]=lookup[match.group(1)]["county"]
-        st.session_state["last_"+name]=clicked
-    choice=st.selectbox("Explora la comarca",opts,key=selection_key)
+    level_key = "level_" + name
+    selection_key = "county_" + name
+    pending = st.session_state.pop("drill_" + name, None)
+    if pending is not None:
+        st.session_state[level_key] = "Municipis"
+        st.session_state[selection_key] = pending
+    level = st.radio("Nivell territorial", ["Comarques", "Municipis"], horizontal=True, key=level_key)
+    opts = ["Totes"] + c.sort_values("county").county.tolist()
+    choice = st.selectbox("Explora la comarca", opts, key=selection_key)
+    by_county = c.set_index("county").county_code.to_dict()
+    county_code = by_county.get(choice)
+    try:
+        if level == "Municipis":
+            layer_data, upper = choropleth(municipal_geography_data(territory), mm, "municipis", relative, county_code)
+        else:
+            layer_data, upper = choropleth(geo, c, "comarques", relative)
+    except Exception as e:
+        st.error(f"Cartografia no disponible: {e}")
+        return
+    st.caption(f"Blanc = 0%; negre = {upper:.2f}%; blau grisós = dades incompletes. Escala de tot Catalunya per al nivell seleccionat.")
+    if level == "Comarques":
+        st.caption("Fes clic en una comarca per explorar-ne el mapa municipal.")
+    fmap = folium.Map(location=[41.75,1.65], zoom_start=8, tiles="CartoDB positron")
+    layer = folium.GeoJson(
+        layer_data,
+        style_function=lambda f: {"fillColor": f["properties"]["fill"], "fillOpacity": .9, "weight": 1, "color": "#666"},
+        highlight_function=lambda f: {"weight": 3},
+        tooltip=folium.GeoJsonTooltip(fields=["label", "score", "coverage"], aliases=["Territori", "Indicador", "Cobertura"]),
+        popup=folium.GeoJsonPopup(fields=["label", "score", "coverage"]),
+    ).add_to(fmap)
+    fmap.fit_bounds(layer.get_bounds())
+    event = st_folium(fmap, key="map_" + name + "_" + level + "_" + str(county_code if level == "Municipis" else ""), height=550,
+                      use_container_width=True, returned_objects=["last_object_clicked_tooltip"])
+    clicked = (event or {}).get("last_object_clicked_tooltip")
+    if level == "Comarques":
+        if not clicked:
+            st.session_state.pop("last_" + name, None)
+        elif clicked != st.session_state.get("last_" + name):
+            st.session_state["last_" + name] = clicked
+            match = re.search(r"(\\d{2})\\s*·", str(clicked))
+            lookup = c.set_index("county_code").county.to_dict()
+            if match and match.group(1) in lookup:
+                st.session_state["drill_" + name] = lookup[match.group(1)]
+                st.rerun()
     st.dataframe(c.sort_values("score",ascending=False),hide_index=True,use_container_width=True)
     view=mm if choice=="Totes" else mm[mm.county.eq(choice)]
     st.dataframe(view.sort_values("score",ascending=False),hide_index=True,use_container_width=True)

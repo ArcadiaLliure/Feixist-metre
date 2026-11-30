@@ -26,3 +26,16 @@ Feixistòmetre: VOX + FO + PP + SALF, selecció editorial configurable. Catalan�
 ```bash
 python -m unittest discover -s tests
 ```
+
+## Cartografia i arquitectura
+El mapa permet alternar entre comarques i municipis (947 polígons), i fer clic en una comarca per explorar-ne els municipis. Els colors es calculen amb el mateix indicador i una escala global per al nivell territorial escollit. Les dades absents es distingeixen dels zeros.
+
+La cartografia municipal prové del [Mapa municipal de Catalunya](https://analisi.transparenciacatalunya.cat/Urbanisme-infraestructures/Mapa-municipal-de-Catalunya/mxiy-fthq) (ICGC / Generalitat). El servei valida la correspondència dels polígons amb el catàleg per codi INE. Es pot proporcionar una còpia del GeoJSON original a `data/municipis.geojson`.
+
+Arquitectura modular (un únic desplegament Streamlit):
+- `geography.py`: catàleg i adaptadors de cartografia.
+- `elections.py`: normalització i agregacions electorals.
+- `map_service.py`: interfície reutilitzable per calcular indicadors i generar GeoJSON temàtic, sense dependències de Streamlit ni Folium.
+- `app.py`: adaptador de presentació Streamlit/Folium.
+
+Aquestes fronteres permeten exposar posteriorment els serveis mitjançant una API HTTP i desplegar-los independentment si convé; no hi ha encara cap API Gateway de xarxa ni microserveis desplegats per separat.
