@@ -3,7 +3,7 @@ import pandas as pd
 import folium
 import streamlit as st
 from streamlit_folium import st_folium
-from feixistometre.geography import load_territory, load_geography, load_municipal_geography
+from feixistometre.geography import load_territory, load_municipal_geography
 from feixistometre.map_service import indicator, choropleth
 from feixistometre.elections import read_election, municipal, PRESETS, DENOMINATORS
 from feixistometre.import_vilaweb import download
@@ -16,10 +16,6 @@ DATA=Path(__file__).parent/"data/elections"
 @st.cache_data(ttl=86400)
 def territory_data():
     return load_territory()
-
-@st.cache_data(ttl=86400)
-def geography_data(t):
-    return load_geography(t)
 
 @st.cache_data(ttl=86400)
 def municipal_geography_data(t):
@@ -46,7 +42,7 @@ with st.sidebar:
 
 try:
     territory=territory_data()
-    geo=geography_data(territory)
+    geo=municipal_geography_data(territory)
 except Exception as e:
     st.error(f"Cartografia no disponible: {e}")
     st.stop()
@@ -66,7 +62,7 @@ m=municipal(data,election)
 st.caption(f"Font electoral: {d.source_url.iloc[0].split('/')[2] if '://' in d.source_url.iloc[0] else d.source_url.iloc[0]}. Resultats provisionals del 29N.")
 missing_municipalities = territory.loc[~territory.ine.isin(d.ine), "municipality"].tolist()
 if missing_municipalities:
-    st.warning(f"Cobertura parcial: {len(territory)-len(missing_municipalities)}/{len(territory)} municipis. Sense dades: " + ", ".join(missing_municipalities) + ". Els totals i percentatges es calculen només sobre els municipis disponibles; les comarques incompletes no es pinten.")
+    st.warning(f"Cobertura parcial: {len(territory)-len(missing_municipalities)}/{len(territory)} municipis. Sense dades: " + ", ".join(missing_municipalities) + ". Els totals i percentatges es calculen només sobre els municipis disponibles; els municipis sense dades es mostren en blau grisós.")
 
 def render(name):
     selected=st.multiselect("Candidatures de l’indicador",parties,default=[p for p in PRESETS[name] if p in parties],key=name)
@@ -83,51 +79,31 @@ def render(name):
     denom=observed[DENOMINATORS[den]].sum()
     b.metric("Percentatge",f"{100*observed.group_votes.sum()/denom:.2f}%" if denom else "—")
     z.metric("Municipis",f"{len(observed)}/{len(territory)}")
-    import re
-    level_key = "level_" + name
-    selection_key = "county_" + name
-    pending = st.session_state.pop("drill_" + name, None)
-    if pending is not None:
-        st.session_state[level_key] = "Municipis"
-        st.session_state[selection_key] = pending
-    level = st.radio("Nivell territorial", ["Comarques", "Municipis"], horizontal=True, key=level_key)
+    # Municipal polygons are always the primary map, with no county-map fallback.
     opts = ["Totes"] + c.sort_values("county").county.tolist()
-    choice = st.selectbox("Explora la comarca", opts, key=selection_key)
-    by_county = c.set_index("county").county_code.to_dict()
-    county_code = by_county.get(choice)
+    choice = st.selectbox("Filtra els municipis per comarca (opcional)", opts, key="municipal_filter_" + name)
+    county_code = c.set_index("county").county_code.to_dict().get(choice)
     try:
-        if level == "Municipis":
-            layer_data, upper = choropleth(municipal_geography_data(territory), mm, "municipis", relative, county_code)
-        else:
-            layer_data, upper = choropleth(geo, c, "comarques", relative)
+        layer_data, upper = choropleth(geo, mm, "municipis", relative, county_code)
     except Exception as e:
-        st.error(f"Cartografia no disponible: {e}")
+        st.error(f"Cartografia municipal no disponible: {e}")
         return
-    st.caption(f"Blanc = 0%; negre = {upper:.2f}%; blau grisós = dades incompletes. Escala de tot Catalunya per al nivell seleccionat.")
-    if level == "Comarques":
-        st.caption("Fes clic en una comarca per explorar-ne el mapa municipal.")
-    fmap = folium.Map(location=[41.75,1.65], zoom_start=8, tiles="CartoDB positron")
+    st.caption(f"Blanc = 0%; negre = {upper:.2f}%; blau grisós = sense dades. Escala municipal de tot Catalunya.")
+    st.caption("Passa el cursor o toca un municipi per veure'n els límits i l'indicador.")
+    fmap = folium.Map(location=[41.75, 1.65], zoom_start=8, tiles="CartoDB positron")
     layer = folium.GeoJson(
         layer_data,
-        style_function=lambda f: {"fillColor": f["properties"]["fill"], "fillOpacity": .9, "weight": 1, "color": "#666"},
-        highlight_function=lambda f: {"weight": 3},
-        tooltip=folium.GeoJsonTooltip(fields=["label", "score", "coverage"], aliases=["Territori", "Indicador", "Cobertura"]),
-        popup=folium.GeoJsonPopup(fields=["label", "score", "coverage"]),
+        name="Municipis de Catalunya",
+        style_function=lambda f: {"fillColor": f["properties"]["fill"], "fillOpacity": .78, "weight": .65, "color": "#555b65"},
+        highlight_function=lambda f: {"weight": 3.5, "color": "#00a6d6", "fillOpacity": .88},
+        popup_keep_highlighted=True,
+        tooltip=folium.GeoJsonTooltip(fields=["label", "score", "coverage"], aliases=["Municipi", "Indicador", "Cobertura"]),
+        popup=folium.GeoJsonPopup(fields=["label", "score", "coverage"], aliases=["Municipi", "Indicador", "Cobertura"]),
     ).add_to(fmap)
     fmap.fit_bounds(layer.get_bounds())
-    event = st_folium(fmap, key="map_" + name + "_" + level + "_" + str(county_code if level == "Municipis" else ""), height=550,
-                      use_container_width=True, returned_objects=["last_object_clicked_tooltip"])
-    clicked = (event or {}).get("last_object_clicked_tooltip")
-    if level == "Comarques":
-        if not clicked:
-            st.session_state.pop("last_" + name, None)
-        elif clicked != st.session_state.get("last_" + name):
-            st.session_state["last_" + name] = clicked
-            match = re.search(r"(\\d{2})\\s*·", str(clicked))
-            lookup = c.set_index("county_code").county.to_dict()
-            if match and match.group(1) in lookup:
-                st.session_state["drill_" + name] = lookup[match.group(1)]
-                st.rerun()
+    # Keep click/hover interactions in Leaflet without a Streamlit rerun.
+    st_folium(fmap, key="municipal_map_" + name + "_" + str(county_code), height=650,
+              use_container_width=True, returned_objects=[])
     st.dataframe(c.sort_values("score",ascending=False),hide_index=True,use_container_width=True)
     view=mm if choice=="Totes" else mm[mm.county.eq(choice)]
     st.dataframe(view.sort_values("score",ascending=False),hide_index=True,use_container_width=True)
