@@ -1,6 +1,5 @@
 """Presentation helpers for municipal maps; all labels are escaped."""
 from html import escape
-import re
 import pandas as pd
 import folium
 
@@ -11,7 +10,7 @@ PARTY_COLORS = {
     "ERC": "#f0ac00", "JUNTS": "#00a8a9", "CUP": "#e0b800",
     "AC": "#133b81", "COMUNS": "#923c91", "SUMAR": "#e85b8f",
     "PODEMOS": "#68318b", "PACMA": "#81b940", "CS": "#f47620",
-    "ALHORA": "#6b806b", "PDeCAT": "#008b91", "PNC": "#007d88",
+    "ALHORA": "#6b806b", "PDECAT": "#008b91", "PNC": "#007d88",
 }
 
 def party_color(party):
