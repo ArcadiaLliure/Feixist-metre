@@ -303,22 +303,6 @@
     "display": "Població. Per grups d'edat. Homes · De 15 a 64 anys",
     "coverage": 947
   },
-  "idescat_f335": {
-    "id": "f335",
-    "table_id": "t197",
-    "table": "Població resident a l'estranger a 1 de gener. Per sexe",
-    "row": "Dones",
-    "family": "sex",
-    "kind": "share",
-    "label": "Dones residents a l'estranger",
-    "period": "2026",
-    "unit": "%",
-    "source": "Idescat, a partir del Padró d'espanyols residents a l'estranger de l'INE.",
-    "url": "https://www.idescat.cat/emex/",
-    "updated": "2026-04-22T10:00:00+00:00",
-    "display": "Població resident a l'estranger a 1 de gener. Per sexe · Dones",
-    "coverage": 936
-  },
   "idescat_f34": {
     "id": "f34",
     "table_id": "t31",
@@ -495,22 +479,6 @@
     "display": "Població. Per grups d'edat. Dones · De 65 a 84 anys",
     "coverage": 947
   },
-  "idescat_f401": {
-    "id": "f401",
-    "table_id": "t124",
-    "table": "Habitatges familiars principals. Per règim de tinença",
-    "row": "De lloguer (%)",
-    "family": "housing",
-    "kind": "share",
-    "label": "Habitatges familiars de lloguer (%)",
-    "period": "2021",
-    "unit": "%",
-    "source": "Idescat, a partir del Cens de població i habitatges de l'INE.",
-    "url": "https://www.idescat.cat/emex/",
-    "updated": "2023-10-30T11:00:00+00:00",
-    "display": "Habitatges familiars principals. Per règim de tinença · De lloguer (%)",
-    "coverage": 615
-  },
   "idescat_f41": {
     "id": "f41",
     "table_id": "t37",
@@ -537,22 +505,6 @@
     "label": "RFDB per habitant",
     "period": "2023 (p)",
     "unit": "€",
-    "source": "Idescat.",
-    "url": "https://www.idescat.cat/emex/",
-    "updated": "2026-04-29T10:00:00+00:00",
-    "display": "Renda disponible bruta de les llars · RFDB per habitant",
-    "coverage": 470
-  },
-  "idescat_f8": {
-    "id": "f8",
-    "table_id": "t5",
-    "table": "Renda disponible bruta de les llars",
-    "row": "RFDB per habitant",
-    "family": "income",
-    "kind": "level",
-    "label": "RFDB per habitant (Catalunya=100)",
-    "period": "2023 (p)",
-    "unit": "índex Catalunya=100",
     "source": "Idescat.",
     "url": "https://www.idescat.cat/emex/",
     "updated": "2026-04-29T10:00:00+00:00",
