@@ -46,3 +46,61 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Incorpora resultats provisionals del Congrés 29N 2026"
           git push origin HEAD:main
+
+  valida-main:
+    needs: import
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Proves unitàries
+        run: python -m unittest discover -s tests
+      - name: Valida CSV, cobertura i cartografia de main
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from feixistometre.elections import read_election, municipal, aggregate
+          from feixistometre.import_rtve import ELECTION
+          from feixistometre.geography import load_territory, load_geography
+          d = read_election(Path("data/elections/catalunya_2026.csv").read_bytes())
+          t = load_territory()
+          missing = set(t.ine) - set(d.ine)
+          assert len(t) == 947 and set(d.ine) <= set(t.ine)
+          assert missing in (set(), {"25909"}), missing
+          assert set(d.election) == {ELECTION}
+          g = load_geography(t)
+          assert len(g["features"]) == 43
+          m, c = aggregate(municipal(d, ELECTION), t, sorted(d.party.unique()))
+          assert int(m.available.sum()) == len(set(d.ine))
+          print(f"Municipis: {len(set(d.ine))}/947; candidatures: {d.party.nunique()}; files: {len(d)}; pendents: {sorted(missing)}")
+          PY
+      - name: Prova de la interfície Streamlit
+        run: |
+          python - <<'PY'
+          from streamlit.testing.v1 import AppTest
+          a = AppTest.from_file("app.py", default_timeout=120).run()
+          assert not a.exception, [str(e) for e in a.exception]
+          assert not a.error, [str(e) for e in a.error]
+          assert [x.label for x in a.tabs] == ["Feixistòmetre", "Catalanòmetre", "Resultats complets"]
+          print("Streamlit: les tres pestanyes carregades sense errors")
+          PY
+      - name: Arrencada real del servidor Streamlit
+        shell: bash
+        run: |
+          streamlit run app.py --server.headless true --server.port 8501 > /tmp/streamlit.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/streamlit.log' EXIT
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:8501/_stcore/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
