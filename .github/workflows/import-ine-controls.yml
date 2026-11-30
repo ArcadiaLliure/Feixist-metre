@@ -1,0 +1,35 @@
+name: Importa renda i desigualtat INE
+on:
+  push:
+    branches: [laboratori-controls]
+    paths:
+      - 'feixistometre/ine_controls.py'
+      - '.github/workflows/import-ine-controls.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m feixistometre.ine_controls
+      - name: Desa les dades i les metadades
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/controls/ine_controls.csv data/controls/ine_sources.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Dades: renda, pobresa i desigualtat INE ADRH 2024"
+          for attempt in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then exit 0; fi
+          done
+          exit 1

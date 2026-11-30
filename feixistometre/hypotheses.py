@@ -48,12 +48,14 @@ def global_correlations(d, weighted=False):
         rows.append({"Variable":label,"Pearson r":r,"Spearman rho (no ponderat)":sp,"N":len(d)})
     return pd.DataFrame(rows)
 
-def regression(d, weighted=False, controls=False, county_effects=False):
+def regression(d, weighted=False, controls=False, county_effects=False, extra_controls=()):
     """OLS/WLS with HC3 covariance; percentage points, Catalonia reference."""
     x=d[list(PREDICTORS)].copy()
     if controls:
         x["log_poblacio"]=np.log(d.population)
         x["participacio_pct"]=d.turnout_pct
+    for column in extra_controls:
+        x[column]=d[column]
     if county_effects:
         x=pd.concat([x,pd.get_dummies(d.county_code,prefix="comarca",drop_first=True,dtype=float)],axis=1)
     x=sm.add_constant(x,has_constant="add").astype(float)
@@ -105,13 +107,13 @@ def local_correlations(d,geo,k=30,weighted=False):
         records.append(row)
     return pd.DataFrame(records)
 
-def correlation_color(r):
+def correlation_color(r, limit=1):
     """Fixed diverging scale: blue negative, off-white zero, red positive."""
     if pd.isna(r):
         return "#a8b9c8"
     start=np.array([247,247,247])
     end=np.array([178,24,43] if r>=0 else [33,102,172])
-    rgb=np.round(start+min(1,abs(float(r)))*(end-start)).astype(int)
+    rgb=np.round(start+min(1,abs(float(r))/limit)*(end-start)).astype(int)
     return "#"+"".join(f"{v:02x}" for v in rgb)
 
 def correlation_geojson(geo,local,column):
@@ -121,10 +123,64 @@ def correlation_geojson(geo,local,column):
         p=f["properties"]
         row=lookup.get(p["ine"],{})
         r=row.get(column,np.nan)
+        fmt=lambda v: f"{v:+.3f}" if pd.notna(v) else "Sense dades / variància nul·la"
         features.append({"type":"Feature","geometry":f["geometry"],"properties":{
             "ine":p["ine"],"municipality":p["municipality"],"county":p["county"],
-            "r":f"{r:+.3f}" if pd.notna(r) else "Sense dades / variància nul·la",
+            "r":fmt(r),
+            "r_spain":fmt(row.get("pct_born_rest_spain",np.nan)),
+            "r_abroad":fmt(row.get("pct_born_abroad",np.nan)),
             "n":str(row["n"]) if "n" in row else "—",
             "radius":f"{row['radius_km']:.1f} km" if "radius_km" in row else "—",
-            "fill":correlation_color(r)}})
+            "fill":correlation_color(r,2 if column=="delta_r" else 1)}})
     return {"type":"FeatureCollection","features":features}
+
+def with_difference(local):
+    return local.assign(delta_r=local["pct_born_rest_spain"]-local["pct_born_abroad"])
+
+def model_sample(frame, extra_controls=(), basic_controls=False):
+    """Match baseline and adjusted model samples exactly."""
+    needed=list(extra_controls)+(["turnout_pct"] if basic_controls else [])
+    if not needed:
+        return frame.copy()
+    return frame.loc[np.isfinite(frame[needed]).all(axis=1)].reset_index(drop=True)
+
+def add_density(frame, geo):
+    """Approximate spherical polygon area (km²), not official cadastral area."""
+    from math import radians, sin
+    def ring_area(ring):
+        return abs(sum(radians(b[0]-a[0])*(sin(radians(a[1]))+sin(radians(b[1])))
+                       for a,b in zip(ring,ring[1:])))*6371**2/2
+    areas={}
+    for feature in geo["features"]:
+        g=feature["geometry"]
+        polys=[g["coordinates"]] if g["type"]=="Polygon" else g["coordinates"]
+        areas[feature["properties"]["ine"]]=sum(max(0,ring_area(p[0])-sum(ring_area(r) for r in p[1:])) for p in polys)
+    frame=frame.copy()
+    area=frame.ine.map(areas)
+    frame["log_density"]=np.log((frame.population/area.where(area.gt(0))).where(lambda x:x.gt(0)))
+    frame["log_population"]=np.log(frame.population)
+    return frame
+
+def residual_moran(frame, geo, weighted=False, controls=False, county_effects=False, extra_controls=(), k=8):
+    """Descriptive Moran's I of model residuals, row-standardised directed kNN."""
+    x=frame[list(PREDICTORS)].copy()
+    if controls:
+        x["log_poblacio"]=np.log(frame.population)
+        x["participacio_pct"]=frame.turnout_pct
+    for col in extra_controls:
+        x[col]=frame[col]
+    if county_effects:
+        x=pd.concat([x,pd.get_dummies(frame.county_code,drop_first=True,dtype=float)],axis=1)
+    x=sm.add_constant(x,has_constant="add").astype(float)
+    model=sm.WLS(frame.vote_pct,x,weights=frame.weight) if weighted else sm.OLS(frame.vote_pct,x)
+    residual=model.fit().resid.to_numpy()
+    coords=centers(geo)
+    keep=np.array([i in coords for i in frame.ine])
+    residual=residual[keep]
+    xyz=np.array([coords[i] for i in frame.ine if i in coords])
+    if len(residual)<=k:
+        return np.nan
+    _,indices=cKDTree(xyz).query(xyz,k=k+1)
+    z=residual-residual.mean()
+    lag=np.array([z[[j for j in row if j!=i][:k]].mean() for i,row in enumerate(indices)])
+    return float(np.dot(z,lag)/np.dot(z,z)) if np.dot(z,z)>0 else np.nan
