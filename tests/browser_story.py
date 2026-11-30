@@ -77,6 +77,23 @@ def check(page):
     assert page.locator(".map-clear-button").count() == 0
     assert search.input_value() == ""
 
+    # Double-click a visible municipal polygon, using the same selection as search.
+    page.evaluate("map.closePopup(); map.fitBounds(polygons.getBounds(),{padding:[15,15],animate:false})")
+    point = page.evaluate("""() => {
+        const layer=polygons.getLayers().find(l=>l.feature.properties.ine==="17030");
+        const p=map.latLngToContainerPoint(layer.getBounds().getCenter());
+        const rect=map.getContainer().getBoundingClientRect();
+        return {x:p.x+rect.left,y:p.y+rect.top};
+    }""")
+    page.mouse.dblclick(point["x"],point["y"])
+    page.wait_for_function("document.querySelector('#story').dataset.selection === 'municipality:17030'")
+    assert search.input_value() == "Cabanes"
+    assert page.locator(".map-clear-button").count() == 1
+    assert page.evaluate("polygons.getLayers().filter(l=>l.options.fillColor === '#ffffff').length") == 2
+    assert "15,00%" in page.locator("#step-1 .chapter-stat").inner_text()
+    page.locator("#search-clear").click()
+    assert page.locator("#story").get_attribute("data-selection") == ""
+
 def search_fixture():
     geo, territory, election, population = fixture()
     for ine,name,county,code,offset,rest in [
