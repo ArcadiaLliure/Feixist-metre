@@ -1,0 +1,44 @@
+name: Importa el cens municipal d'Idescat
+on:
+  push:
+    branches: [demografia-municipal]
+    paths: ['.github/workflows/import-idescat.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descarrega el CSV oficial
+        run: |
+          mkdir -p data/demography
+          curl --fail --location --retry 3 --max-time 60 'https://www.idescat.cat/serveis/consultes/ca/censph_122_mun_2025_pc.csv' -o data/demography/idescat_2025_original.csv
+          python - <<'PY'
+          from pathlib import Path
+          import unicodedata
+          p = Path('data/demography/idescat_2025_original.csv')
+          raw = p.read_bytes()
+          try:
+              text = raw.decode('utf-8-sig')
+          except UnicodeDecodeError:
+              text = raw.decode('cp1252')
+          normalized = unicodedata.normalize('NFKD', text.lower())
+          normalized = ''.join(c for c in normalized if not unicodedata.combining(c))
+          assert len(text.splitlines()) >= 947, 'Cobertura insuficient'
+          assert 'catalunya' in normalized and 'estranger' in normalized and 'espanya' in normalized, 'Categories no trobades'
+          assert not normalized.lstrip().startswith(('<html', '<!doctype')), 'Resposta HTML'
+          print('Línies:', len(text.splitlines()))
+          print('\n'.join(text.splitlines()[:8]))
+          PY
+      - name: Desa la font a la branca
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/demography/idescat_2025_original.csv
+          if ! git diff --cached --quiet; then
+            git commit -m "Dades: CSV original Idescat cens 2025"
+            git push origin HEAD
+          fi
