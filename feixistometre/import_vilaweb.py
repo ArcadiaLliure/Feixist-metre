@@ -1,0 +1,110 @@
+"""Importa les taules públiques del 29N de VilaWeb amb memòria cau."""
+import json
+import re
+import time
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+import pandas as pd
+import requests
+from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+from .import_rtve import key, integer, ELECTION, OUTPUT
+from .geography import load_territory
+from .elections import REQUIRED, read_election
+
+INDEX = "https://www.vilaweb.cat/noticies/resultats-eleccions-espanyoles-2026-municipi/"
+CACHE = OUTPUT.parent / ".vilaweb-cache"
+ALIASES = {"VOX":"VOX", "FRONT OBRER":"FO", "FRENTE OBRERO":"FO"}
+
+def get(session, url):
+    time.sleep(0.5)
+    r = session.get(url, timeout=(10, 45))
+    r.raise_for_status()
+    return BeautifulSoup(r.content, "html.parser")
+
+def discover(page):
+    found = {}
+    for a in page.select("a[href]"):
+        url = urlparse(urljoin(INDEX, a["href"]))
+        m = re.fullmatch(r"/eleccions-espanyoles-2026-resultats/([^/]+)/?", url.path)
+        if url.netloc == "www.vilaweb.cat" and m:
+            found.setdefault(key(a.get_text(" ", strip=True)), set()).add(m[1])
+    return found
+
+def extract(page, ine, name, url):
+    title = page.find("h1")
+    if not title or key(title.get_text(" ",strip=True)) != key("Resultats a "+name):
+        raise ValueError("Identitat municipal no confirmada: "+name)
+    text = page.get_text(" ",strip=True)
+    if not re.search(r"29.N\s+2026", text, re.I) or not re.search(r"Escrutat\s+100(?:[,.]0+)?\s*%",text,re.I):
+        raise ValueError("Convocatòria o escrutini no confirmat: "+name)
+    def total(label):
+        m = re.search(r"\b"+label+r"\s+([\d.]+)",text,re.I)
+        if not m: raise ValueError("Comptador absent: "+label)
+        return integer(m[1])
+    census, turnout = total("Cens"), total("Votants")
+    table = None
+    for t in page.find_all("table"):
+        header = " ".join(h.get_text(" ",strip=True).lower() for h in t.find_all("th"))
+        if "candidatura" in header and "vots" in header:
+            table = t
+            break
+    if table is None: raise ValueError("Taula de candidatures absent")
+    votes, totals = {}, {}
+    for tr in table.find_all("tr"):
+        cells = [c.get_text(" ",strip=True) for c in tr.find_all(["th","td"],recursive=False)]
+        if len(cells)<3 or not re.fullmatch(r"[\d.]+",cells[1]): continue
+        name_raw = re.sub(r"\s+[\d.]+\s+vots?$","",cells[0],flags=re.I).strip()
+        label = name_raw.upper()
+        count = integer(cells[1])
+        if label == "VOTS EN BLANC": totals["blank"] = count
+        elif label == "VOTS NULS": totals["null"] = count
+        else:
+            label = ALIASES.get(label,label)
+            if label in votes: raise ValueError("Candidatura repetida: "+label)
+            votes[label] = count
+    if set(totals)!={"blank","null"} or not votes or sum(votes.values())+sum(totals.values()) != turnout or turnout>census:
+        raise ValueError("Recompte inconsistent: "+name)
+    return [dict(ine=ine,municipality=name,election=ELECTION,party=p,votes=v,census=census,turnout=turnout,source_url=url,**totals) for p,v in votes.items()]
+
+def download(territory=None, progress=None):
+    territory = load_territory() if territory is None else territory
+    CACHE.mkdir(parents=True,exist_ok=True)
+    rows, errors = [], []
+    with requests.Session() as s:
+        s.headers["User-Agent"]="Feixistometre/0.2 (public electoral data)"
+        s.mount("https://",HTTPAdapter(max_retries=Retry(total=2,backoff_factor=2,status_forcelist=[429,500,502,503,504],respect_retry_after_header=True)))
+        index=discover(get(s,INDEX))
+        for m in territory.itertuples(index=False):
+            try:
+                path=CACHE/(m.ine+".json")
+                if path.exists():
+                    chunk=json.loads(path.read_text(encoding="utf8"))
+                    d=read_election(pd.DataFrame(chunk,columns=REQUIRED).to_csv(index=False).encode("utf-8-sig"))
+                    if set(d.ine)!={m.ine} or set(d.election)!={ELECTION}: raise ValueError("Memòria cau incorrecta")
+                else:
+                    slugs=index.get(key(m.municipality),set())
+                    if len(slugs)!=1: raise ValueError("Enllaç absent o ambigu")
+                    url="https://eleccions.vilaweb.cat/202629N/index.php?slug="+next(iter(slugs))
+                    chunk=extract(get(s,url),m.ine,m.municipality,url)
+                    tmp=path.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(chunk,ensure_ascii=False),encoding="utf8")
+                    tmp.replace(path)
+                rows.extend(chunk)
+            except (ValueError,requests.RequestException) as e:
+                errors.append(f"{m.ine} {m.municipality}: {e}")
+            done=len({r["ine"] for r in rows})
+            if progress: progress(done,len(territory))
+    if errors: raise ValueError(f"Importació parcial: {len(errors)} errors. "+" | ".join(errors[:30]))
+    raw=pd.DataFrame(rows,columns=REQUIRED).to_csv(index=False).encode("utf-8-sig")
+    checked=read_election(raw)
+    if len(territory)!=947 or set(checked.ine)!=set(territory.ine): raise ValueError("Cobertura incompleta")
+    return raw
+
+if __name__=="__main__":
+    raw=download(progress=lambda n,t: print(f"{n}/{t} municipis validats",flush=True))
+    tmp=OUTPUT.with_suffix(".tmp")
+    tmp.write_bytes(raw)
+    tmp.replace(OUTPUT)
+    print(OUTPUT)
