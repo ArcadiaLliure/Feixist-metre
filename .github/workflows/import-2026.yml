@@ -16,7 +16,7 @@ concurrency:
 jobs:
   import:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,7 +25,18 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests
-      - run: python -m feixistometre.import_rtve
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/elections/.vilaweb-cache
+          key: vilaweb-29n-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            vilaweb-29n-v1-
+      - run: python -m feixistometre.import_vilaweb
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data/elections/.vilaweb-cache
+          key: vilaweb-29n-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Incorpora el CSV validat
         run: |
           git add data/elections/catalunya_2026.csv
