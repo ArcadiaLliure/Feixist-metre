@@ -113,10 +113,18 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
     st.write("Categoria de referència: població nascuda a Catalunya. Els coeficients expressen el canvi estimat en punts percentuals de vot per cada punt percentual de la variable, mantenint les altres constants.")
     controls=st.checkbox("Controlar per mida del municipi (log població) i participació electoral",key="lab_controls")
     counties=st.checkbox("Afegir efectes fixos comarcals",key="lab_counties")
-    labels={"log_density":"Densitat de població (log, aproximada a partir de la geometria)"}
+    labels={"log_population":"Grandària municipal (log població)", "log_density":"Densitat de població (log, aproximada a partir de la geometria)"}
     labels.update({col:m["display"]+" · "+m["period"]+" · "+m["unit"] for col,m in metadata.items()})
     available=[col for col in labels if col in frame and frame[col].notna().sum()>=5 and frame[col].nunique()>1]
-    extras=st.multiselect("Variables de control addicionals",available,format_func=lambda col:labels[col],key="lab_extra_controls")
+    # A compact, pre-specified high-coverage model; avoid all shares in a composition.
+    preferred=["log_population","log_density","ine_net_income_person" if "ine_net_income_person" in available else "idescat_f10",
+               "idescat_f389","idescat_f308","idescat_f28"]
+    defaults=[col for col in preferred if col in available and frame[col].notna().mean()>=.9]
+    extras=st.multiselect("Variables de control addicionals",available,default=defaults,
+                         format_func=lambda col:labels[col]+f" · {int(frame[col].notna().sum())}/{len(frame)} municipis",
+                         key="lab_extra_controls")
+    if controls:
+        extras=[col for col in extras if col!="log_population"]
     if not metadata:
         st.info("La instantània d’indicadors oficials encara no està disponible. Es pot utilitzar la densitat calculada i els controls electorals existents.")
     with st.expander("Fonts, períodes i cobertura de les variables"):
