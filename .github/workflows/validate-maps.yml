@@ -1,0 +1,49 @@
+name: Valida cartografia municipal i Streamlit
+on:
+  push:
+    branches: [main, mapa-municipal]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests
+      - name: Valida les geometries oficials i els resultats
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from feixistometre.geography import load_territory, load_municipal_geography, load_geography
+          from feixistometre.elections import read_election, municipal
+          from feixistometre.map_service import indicator, choropleth
+          t = load_territory()
+          g = load_municipal_geography(t)
+          assert len(g["features"]) == 947
+          d = read_election(Path("data/elections/catalunya_2026.csv").read_bytes())
+          m, c = indicator(municipal(d, d.election.iloc[0]), t, sorted(d.party.unique()))
+          obj, _ = choropleth(g, m, "municipis")
+          assert len(obj["features"]) == 947
+          assert set(t.ine)-set(d.ine) in (set(), {"25909"})
+          assert len(load_geography(t)["features"]) == 43
+          print("Cartografia: 947 municipis i 43 unitats comarcals")
+          PY
+      - name: Prova els dos nivells de mapa a Streamlit
+        run: |
+          python - <<'PY'
+          from streamlit.testing.v1 import AppTest
+          a = AppTest.from_file("app.py", default_timeout=240).run()
+          assert not a.exception and not a.error, (a.exception,a.error)
+          a.radio(key="level_Feixistòmetre").set_value("Municipis").run()
+          assert not a.exception and not a.error, (a.exception,a.error)
+          a.selectbox(key="county_Feixistòmetre").select("Baix Camp").run()
+          assert not a.exception and not a.error, (a.exception,a.error)
+          print("Streamlit: mapa comarcal, municipal i filtre comarcal validats")
+          PY
