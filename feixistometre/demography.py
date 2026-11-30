@@ -5,15 +5,15 @@ import unicodedata
 
 import pandas as pd
 
-SOURCE_URL = "https://www.idescat.cat/serveis/consultes/ca/censph_122_mun_2025_pc.csv"
+SOURCE_URL = "https://www.idescat.cat/pub/?id=censph&n=293"
 SOURCE_YEAR = 2025
-SOURCE_FILE = Path(__file__).resolve().parents[1] / "data/demography/idescat_2025_original.csv"
+SOURCE_FILE = Path(__file__).resolve().parents[1] / "data/demography/censph-293-296-mun-2025.csv"
 CATEGORIES = {"Catalunya": "born_catalonia", "resta d'Espanya": "born_rest_spain",
               "estranger": "born_abroad", "total": "population"}
 INDICATORS = {
     "Catalanòmetre": ("born_catalonia", "Nascuts a Catalunya"),
     "Espanyòmetre": ("born_rest_spain", "Nascuts a la resta d'Espanya"),
-    "Estrangeròmetre": ("born_abroad", "Nascuts a l'estranger"),
+    "Estranjòmetre": ("born_abroad", "Nascuts a l'estranger"),
 }
 
 def name_key(name):
@@ -28,10 +28,12 @@ def name_key(name):
 
 def read_birthplaces(path=SOURCE_FILE):
     raw = pd.read_csv(path, sep=";", encoding="utf-8-sig", dtype=str)
-    required = {"any", "municipi", "sexe", "lloc de naixement", "concepte", "estat", "valor"}
+    required = {"any", "municipi", "lloc de naixement", "concepte", "estat", "valor"}
     if not required.issubset(raw.columns):
         raise ValueError("Format Idescat desconegut")
-    rows = raw.loc[raw["any"].eq(str(SOURCE_YEAR)) & raw["sexe"].eq("total") &
+    if "sexe" in raw.columns:
+        raw = raw.loc[raw["sexe"].eq("total")]
+    rows = raw.loc[raw["any"].eq(str(SOURCE_YEAR)) &
                    raw["concepte"].eq("població") &
                    raw["lloc de naixement"].isin(CATEGORIES)].copy()
     rows = rows.loc[~rows["municipi"].eq("Catalunya")]
@@ -59,7 +61,7 @@ def municipal_birthplaces(territory, source=SOURCE_FILE):
     t["name_key"] = t["municipality"].map(name_key)
     if t["name_key"].duplicated().any():
         raise ValueError("Noms municipals ambigus al catàleg")
-    unmatched = sorted(set(d.name_key) - set(t.name_key))
+    unmatched = sorted(set(d.loc[d.population.notna(), "name_key"]) - set(t.name_key))
     result = t.merge(d.drop(columns="municipi"), on="name_key", how="left",
                      validate="one_to_one").drop(columns="name_key")
     result["available"] = result["population"].notna()
