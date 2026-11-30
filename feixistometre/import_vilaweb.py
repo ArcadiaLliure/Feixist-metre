@@ -17,6 +17,15 @@ INDEX = "https://www.vilaweb.cat/noticies/resultats-eleccions-espanyoles-2026-mu
 CACHE = OUTPUT.parent / ".vilaweb-cache"
 ALIASES = {"VOX":"VOX", "FRONT OBRER":"FO", "FRENTE OBRERO":"FO"}
 
+# Denominacions històriques de VilaWeb, verificades al seu índex del 29N.
+MUNICIPAL_ALIASES = {
+    "08023": "Bigues i Riells",
+    "25025": "Alt Aran",
+    "25057": "Les Bordes",
+    "25243": "Viella",
+    "43105": "Les Piles",
+}
+
 def get(session, url):
     time.sleep(0.5)
     r = session.get(url, timeout=(10, 45))
@@ -34,7 +43,10 @@ def discover(page):
 
 def extract(page, ine, name, url):
     title = page.find("h1")
-    if not title or key(title.get_text(" ",strip=True)) != key("Resultats a "+name):
+    allowed_titles = {key("Resultats a "+name)}
+    if ine in MUNICIPAL_ALIASES:
+        allowed_titles.add(key("Resultats a "+MUNICIPAL_ALIASES[ine]))
+    if not title or key(title.get_text(" ",strip=True)) not in allowed_titles:
         raise ValueError("Identitat municipal no confirmada: "+name)
     text = page.get_text(" ",strip=True)
     if not re.search(r"29.N\s+2026", text, re.I) or not re.search(r"Escrutat\s+100(?:[,.]0+)?\s*%",text,re.I):
@@ -84,7 +96,7 @@ def download(territory=None, progress=None):
                     d=read_election(pd.DataFrame(chunk,columns=REQUIRED).to_csv(index=False).encode("utf-8-sig"))
                     if set(d.ine)!={m.ine} or set(d.election)!={ELECTION}: raise ValueError("Memòria cau incorrecta")
                 else:
-                    slugs=index.get(key(m.municipality),set())
+                    slugs=index.get(key(MUNICIPAL_ALIASES.get(m.ine,m.municipality)),set())
                     if len(slugs)!=1: raise ValueError("Enllaç absent o ambigu")
                     url="https://eleccions.vilaweb.cat/202629N/index.php?slug="+next(iter(slugs))
                     chunk=extract(get(s,url),m.ine,m.municipality,url)
