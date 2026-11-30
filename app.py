@@ -1,17 +1,32 @@
 from pathlib import Path
-import pandas as pd
-import folium
 import streamlit as st
 from streamlit_folium import st_folium
 from feixistometre.geography import load_territory, load_municipal_geography
 from feixistometre.map_service import indicator, choropleth
 from feixistometre.elections import read_election, municipal, PRESETS, DENOMINATORS
 from feixistometre.import_vilaweb import download
+from feixistometre.map_ui import municipal_map, electoral_popup
 from feixistometre.demography import municipal_birthplaces, birthplace_indicator, INDICATORS, SOURCE_URL, SOURCE_YEAR
 
 st.set_page_config(page_title="Feixistòmetre",layout="wide")
 st.title("Feixistòmetre")
-st.caption("Atles electoral de Catalunya · 947 municipis · 43 unitats comarcals")
+st.caption("Atles electoral i demogràfic de Catalunya · 947 municipis")
+st.markdown("[Feixistòmetre](#feixistometre) · [Espanyòmetre](#espanyometre) · [Catalanòmetre](#catalanometre) · [Estranjòmetre](#estranjometre)")
+st.caption("Desplaça't cap avall per explorar els quatre mapes. Fes servir els controls + i − per ampliar-los.")
+st.markdown("""
+<style>
+@supports (animation-timeline: view()) {
+  @keyframes map-heading-reveal {
+    from { opacity: .6; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-testid="stHeading"] { animation: map-heading-reveal linear both;
+      animation-timeline: view(); animation-range: entry 0% entry 100%; }
+  }
+}
+</style>
+""", unsafe_allow_html=True)
 DATA=Path(__file__).parent/"data/elections"
 
 @st.cache_data(ttl=86400)
@@ -48,30 +63,14 @@ except Exception as e:
     st.error(f"Cartografia no disponible: {e}")
     st.stop()
 
-if raw is None:
-    st.info("Encara no hi ha dades incorporades. Importa els resultats provisionals del 29N o carrega un CSV.")
-    st.stop()
-try:
-    data=read_election(raw)
-except Exception as e:
-    st.error(str(e))
-    st.stop()
-election=st.sidebar.selectbox("Elecció",sorted(data.election.unique(),reverse=True))
-d=data[data.election.eq(election)]
-parties=sorted(d.party.unique())
-m=municipal(data,election)
-st.caption(f"Font electoral: {d.source_url.iloc[0].split('/')[2] if '://' in d.source_url.iloc[0] else d.source_url.iloc[0]}. Resultats provisionals del 29N.")
-missing_municipalities = territory.loc[~territory.ine.isin(d.ine), "municipality"].tolist()
-if missing_municipalities:
-    st.warning(f"Cobertura parcial: {len(territory)-len(missing_municipalities)}/{len(territory)} municipis. Sense dades: " + ", ".join(missing_municipalities) + ". Els totals i percentatges es calculen només sobre els municipis disponibles; els municipis sense dades es mostren en blau grisós.")
 
-def render(name):
+def render_electoral_map(name, parties, m, den, relative):
     selected=st.multiselect("Candidatures de l’indicador",parties,default=[p for p in PRESETS[name] if p in parties],key=name)
     missing=set(PRESETS[name])-set(parties)
     if missing:
         st.warning("Sigles predefinides no presents: "+", ".join(sorted(missing)))
     if not selected:
-        st.info("Selecciona les candidatures que vols incloure. No s'ha fixat cap criteri per defecte al Catalanòmetre.")
+        st.info("Selecciona les candidatures que vols incloure.")
         return
     mm,c=indicator(m,territory,selected,DENOMINATORS[den])
     observed=mm[mm.available]
@@ -91,25 +90,44 @@ def render(name):
         return
     st.caption(f"Blanc = 0%; negre = {upper:.2f}%; blau grisós = sense dades. Escala municipal de tot Catalunya.")
     st.caption("Passa el cursor o toca un municipi per veure'n els límits i l'indicador.")
-    fmap = folium.Map(location=[41.75, 1.65], zoom_start=8, tiles="CartoDB positron")
-    layer = folium.GeoJson(
-        layer_data,
-        name="Municipis de Catalunya",
-        style_function=lambda f: {"fillColor": f["properties"]["fill"], "fillOpacity": .78, "weight": .65, "color": "#555b65"},
-        highlight_function=lambda f: {"weight": 3.5, "color": "#00a6d6", "fillOpacity": .88},
-        popup_keep_highlighted=True,
-        tooltip=folium.GeoJsonTooltip(fields=["label", "score", "coverage"], aliases=["Municipi", "Indicador", "Cobertura"]),
-        popup=folium.GeoJsonPopup(fields=["label", "score", "coverage"], aliases=["Municipi", "Indicador", "Cobertura"]),
-    ).add_to(fmap)
-    fmap.fit_bounds(layer.get_bounds())
-    # Keep click/hover interactions in Leaflet without a Streamlit rerun.
+    lookup = mm.set_index("ine").to_dict("index")
+    for feature in layer_data["features"]:
+        props = feature["properties"]
+        props["popup_html"] = electoral_popup(lookup[props["ine"]], props["score"])
+        props.pop("coverage", None)
+    fmap = municipal_map(layer_data, "Resultats electorals", electoral=True)
     st_folium(fmap, key="municipal_map_" + name + "_" + str(county_code), height=650,
               use_container_width=True, returned_objects=[])
-    st.dataframe(c.sort_values("score",ascending=False),hide_index=True,use_container_width=True)
-    view=mm if choice=="Totes" else mm[mm.county.eq(choice)]
-    st.dataframe(view.sort_values("score",ascending=False),hide_index=True,use_container_width=True)
-    st.download_button("Exporta comarques",c.to_csv(index=False).encode("utf-8-sig"),"comarques.csv",key="c_"+name)
-    st.download_button("Exporta municipis",view.to_csv(index=False).encode("utf-8-sig"),"municipis.csv",key="m_"+name)
+
+    with st.expander("Taules i exportació electoral"):
+        st.dataframe(c.sort_values("score",ascending=False),hide_index=True,use_container_width=True)
+        view=mm if choice=="Totes" else mm[mm.county.eq(choice)]
+        st.dataframe(view.sort_values("score",ascending=False),hide_index=True,use_container_width=True)
+        st.download_button("Exporta comarques",c.to_csv(index=False).encode("utf-8-sig"),"comarques.csv",key="c_"+name)
+        st.download_button("Exporta municipis",view.to_csv(index=False).encode("utf-8-sig"),"municipis.csv",key="m_"+name)
+
+
+def render_election():
+    if raw is None:
+        st.info("Encara no hi ha dades electorals. Importa els resultats o carrega un CSV.")
+        return
+    try:
+        data = read_election(raw)
+        election = st.sidebar.selectbox("Elecció", sorted(data.election.unique(), reverse=True))
+        d = data[data.election.eq(election)]
+        parties = sorted(d.party.unique())
+        m = municipal(data, election)
+        st.caption(f"Font electoral: {d.source_url.iloc[0]}")
+        missing = territory.loc[~territory.ine.isin(d.ine), "municipality"].tolist()
+        if missing:
+            st.warning("Sense dades electorals: " + ", ".join(missing))
+        render_electoral_map("Feixistòmetre", parties, m, den, relative)
+        with st.expander("Resultats de totes les candidatures"):
+            st.dataframe(d, hide_index=True, use_container_width=True)
+            st.download_button("Exporta totes les candidatures", d.to_csv(index=False).encode("utf-8-sig"), "candidatures.csv")
+    except Exception as e:
+        st.error(f"Dades electorals no disponibles: {e}")
+
 
 @st.cache_data(ttl=86400)
 def demographic_data(t):
@@ -147,42 +165,32 @@ def render_demography(name):
             row = lookup.loc[p["ine"]]
             p["count"] = int(row[column]) if row.available else "Sense dades"
             p["population"] = int(row.population) if row.available else "Sense dades"
-        fmap = folium.Map(location=[41.75, 1.65], zoom_start=8, tiles="CartoDB positron")
-        layer = folium.GeoJson(
-            layer_data, name=label,
-            style_function=lambda f: {"fillColor": f["properties"]["fill"], "fillOpacity": .78, "weight": .65, "color": "#555b65"},
-            highlight_function=lambda f: {"weight": 3.5, "color": "#00a6d6", "fillOpacity": .88},
-            popup_keep_highlighted=True,
-            tooltip=folium.GeoJsonTooltip(fields=["label", "score"], aliases=["Municipi", label]),
-            popup=folium.GeoJsonPopup(fields=["label", "count", "population", "score"], aliases=["Municipi", label, "Població total", "Percentatge"]),
-        ).add_to(fmap)
-        fmap.fit_bounds(layer.get_bounds())
+        fmap = municipal_map(layer_data, label)
         st.caption("Escala fixa: blanc = 0%; negre = 100%; blau grisós = sense dades.")
         st_folium(fmap, key="demo_map_" + name + "_" + str(county_code), height=650,
                   use_container_width=True, returned_objects=[])
     except Exception as e:
         st.error(f"Cartografia no disponible: {e}")
-    view = scores if choice == "Totes" else scores[scores.county.eq(choice)]
-    cols = ["ine", "municipality", "population", "born_catalonia", "born_rest_spain", "born_abroad",
-            "pct_born_catalonia", "pct_born_rest_spain", "pct_born_abroad"]
-    table = view[cols].rename(columns={"ine":"Codi INE", "municipality":"Municipi",
-        "population":"Població total", "born_catalonia":"Nascuts a Catalunya",
-        "born_rest_spain":"Nascuts a la resta d'Espanya", "born_abroad":"Nascuts a l'estranger",
-        "pct_born_catalonia":"% Catalunya", "pct_born_rest_spain":"% Resta d'Espanya",
-        "pct_born_abroad":"% Estranger"})
-    st.dataframe(table, hide_index=True, use_container_width=True)
-    st.download_button("Exporta dades demogràfiques", view[cols].assign(year=SOURCE_YEAR, source_url=SOURCE_URL).to_csv(index=False).encode("utf-8-sig"), "demografia_2025.csv", key="demo_download_" + name)
+    with st.expander("Taula i exportació demogràfica"):
+        view = scores if choice == "Totes" else scores[scores.county.eq(choice)]
+        cols = ["ine", "municipality", "population", "born_catalonia", "born_rest_spain", "born_abroad",
+                "pct_born_catalonia", "pct_born_rest_spain", "pct_born_abroad"]
+        table = view[cols].rename(columns={"ine":"Codi INE", "municipality":"Municipi",
+            "population":"Població total", "born_catalonia":"Nascuts a Catalunya",
+            "born_rest_spain":"Nascuts a la resta d'Espanya", "born_abroad":"Nascuts a l'estranger",
+            "pct_born_catalonia":"% Catalunya", "pct_born_rest_spain":"% Resta d'Espanya",
+            "pct_born_abroad":"% Estranger"})
+        st.dataframe(table, hide_index=True, use_container_width=True)
+        st.download_button("Exporta dades demogràfiques", view[cols].assign(year=SOURCE_YEAR, source_url=SOURCE_URL).to_csv(index=False).encode("utf-8-sig"), "demografia_2025.csv", key="demo_download_" + name)
 
-tabs=st.tabs(["Feixistòmetre","Catalanòmetre","Espanyòmetre","Estrangeròmetre","Resultats complets"])
-with tabs[0]:
-    render("Feixistòmetre")
-with tabs[1]:
-    render_demography("Catalanòmetre")
-with tabs[2]:
-    render_demography("Espanyòmetre")
-with tabs[3]:
-    render_demography("Estrangeròmetre")
-with tabs[4]:
-    st.dataframe(d,hide_index=True,use_container_width=True)
-    st.download_button("Exporta totes les candidatures",d.to_csv(index=False).encode("utf-8-sig"),"candidatures.csv")
-st.caption("Agrupacions editorials configurables; no són classificacions de persones. Cartografia: ICGC / Generalitat de Catalunya.")
+st.header("Feixistòmetre", anchor="feixistometre")
+render_election()
+for name, anchor in [
+    ("Espanyòmetre", "espanyometre"),
+    ("Catalanòmetre", "catalanometre"),
+    ("Estranjòmetre", "estranjometre"),
+]:
+    st.divider()
+    st.header(name, anchor=anchor)
+    render_demography(name)
+st.caption("Indicadors electorals agregats i lloc de naixement; no classifiquen persones per ideologia, nacionalitat o identitat lingüística. Cartografia: ICGC / Generalitat de Catalunya; mapa base OpenStreetMap.")
