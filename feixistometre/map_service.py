@@ -19,7 +19,7 @@ def choropleth(geography, scores, level, relative=True, county_code=None):
     score_key = "map_score" if level == "comarques" else "score"
     # The scale is consistent across the selected territorial level.
     maximum = scores[score_key].max()
-    upper = float(maximum) if relative and pd.notna(maximum) and maximum > 0 else 100.0
+    upper = (max(0.0, float(maximum)) if pd.notna(maximum) else 0.0) if relative else 100.0
     features = []
     for f in chosen:
         p = dict(f["properties"])
@@ -27,7 +27,7 @@ def choropleth(geography, scores, level, relative=True, county_code=None):
         row = lookup[code]
         score = row[score_key]
         available = pd.notna(score)
-        v = round(255 * (1 - min(1, max(0, float(score) / upper)))) if available else None
+        v = (round(255 * (1 - min(1, max(0, float(score) / upper)))) if upper > 0 else 255) if available else None
         p.update(fill=f"#{v:02x}{v:02x}{v:02x}" if available else NO_DATA,
                  score=f"{score:.2f}%" if available else "Sense dades completes",
                  coverage=(f"{row['observed']}/{row['expected']}" if level == "comarques"
