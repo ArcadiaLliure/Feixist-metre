@@ -66,7 +66,7 @@
    <div id="suggestions" role="listbox" hidden></div><div id="scope" aria-live="polite">Tot Catalunya · escriu almenys 3 caràcters</div>
   </div>
   <div id="map" aria-label="Mapa interactiu dels municipis de Catalunya"></div>
-  <footer id="legend"><div id="gradient"></div><div class="legend-labels"><span>0%</span><span id="upper"></span></div><div id="source"></div></footer>
+  <footer id="legend"><div id="gradient"></div><div class="legend-labels"><span id="lower">0%</span><span id="middle"></span><span id="upper"></span></div><div id="source"></div></footer>
  </section>
  <div id="steps"></div>
 </div>
@@ -131,6 +131,20 @@ const polygons=L.geoJSON(geo,{
 if(polygons.getBounds().isValid())map.fitBounds(polygons.getBounds(),{padding:[15,15],animate:false});
 function refreshStats(){
  chapters.forEach((c,i)=>{
+   if(c.metric==="correlation"){
+     const node=statNodes[i];node.replaceChildren();
+     let value=c.value;
+     if(selection){
+       node.append(element("small","",selection.name));
+       const vals=geo.features.filter(isSelected).map(f=>stateOf(f,i).value).filter(Number.isFinite).sort((a,b)=>a-b);
+       const mid=Math.floor(vals.length/2);
+       value=vals.length?(vals.length%2?vals[mid]:(vals[mid-1]+vals[mid])/2):null;
+     }
+     if(Number.isFinite(value)){
+       node.append(element("div","number",(value>0?"+":"")+value.toFixed(3).replace(".",",")),element("p","",selection?(selection.type==="county"?"Mediana dels valors locals":"Valor local ajustat"):"Valor global ajustat"));
+     }else node.append(element("p","","Sense dades disponibles"));
+     return;
+   }
    let count=c.count,percent=c.percent;
    if(selection){
      let numerator=0,denominator=0,available=0;
@@ -158,7 +172,11 @@ function applyStyles(i){
 function setStage(i){
  if(i===active)return;active=i;const c=chapters[i];
  title.textContent=c.name;document.getElementById("chapter-number").textContent="0"+(i+1)+" / 0"+chapters.length;
- upper.textContent=pct.format(c.upper)+"%";
+ const corr=c.metric==="correlation";
+ document.getElementById("gradient").style.background=corr?"linear-gradient(to right,#2166ac,#f7f7f7,#b2182b)":"linear-gradient(to right,#fff,#000)";
+ document.getElementById("lower").textContent=corr?"−"+c.upper:"0%";
+ document.getElementById("middle").textContent=corr?"0":"";
+ upper.textContent=corr?"+"+c.upper:pct.format(c.upper)+"%";
  source.textContent=c.source+" · Blau grisós: sense dades";
  applyStyles(i);
  panels.forEach((p,j)=>p.classList.toggle("active",i===j));

@@ -18,12 +18,15 @@ def analysis_frame(election, population, denominator="valid"):
                   else ["ine","municipality","county","county_code","score","group_votes","turnout","census"]].copy()
     e = e.rename(columns={"score":"vote_pct"})
     e["weight"] = e[denominator]
-    p = population[["ine","population",*PREDICTORS]].copy()
+    p = population[["ine","population",*PREDICTORS]+(["pct_born_catalonia"] if "pct_born_catalonia" in population else [])].copy()
     d = e.merge(p,on="ine",validate="one_to_one")
     needed = ["vote_pct","weight","group_votes","population",*PREDICTORS]
     d = d.loc[np.isfinite(d[needed]).all(axis=1) & d["weight"].gt(0) &
               d["population"].gt(0)].copy()
     d["turnout_pct"] = 100*d.turnout/d.census.where(d.census.gt(0))
+    if "pct_born_catalonia" not in d:
+        d["pct_born_catalonia"]=100-d.pct_born_rest_spain-d.pct_born_abroad
+    d=d.loc[np.isfinite(d["pct_born_catalonia"])]
     return d.reset_index(drop=True)
 
 def pearson(x,y,w=None):
@@ -184,3 +187,77 @@ def residual_moran(frame, geo, weighted=False, controls=False, county_effects=Fa
     z=residual-residual.mean()
     lag=np.array([z[[j for j in row if j!=i][:k]].mean() for i,row in enumerate(indices)])
     return float(np.dot(z,lag)/np.dot(z,z)) if np.dot(z,z)>0 else np.nan
+
+# All three birthplace shares are analysed separately with identical external
+# controls. Never include the other two shares in a partial-correlation design:
+# the composition sums to 100 and would make the target redundant.
+MAP_PREDICTORS = {
+    "pct_born_catalonia": "Nascuts a Catalunya",
+    **PREDICTORS,
+}
+
+def control_matrix(d, basic_controls=False, county_effects=False, extra_controls=()):
+    x=pd.DataFrame(index=d.index)
+    if basic_controls:
+        x["log_poblacio"]=np.log(d.population)
+        x["participacio_pct"]=d.turnout_pct
+    for col in extra_controls:
+        x[col]=d[col]
+    if county_effects:
+        x=pd.concat([x,pd.get_dummies(d.county_code,prefix="comarca",drop_first=True,dtype=float)],axis=1)
+    return x.to_numpy(dtype=float)
+
+def partial_vector(x, y, controls, weights=None):
+    """Residual Pearson, fitting controls inside the given sample by WLS/OLS."""
+    x,y=np.asarray(x,float),np.asarray(y,float)
+    z=np.asarray(controls,float)
+    w=np.ones(len(x)) if weights is None else np.asarray(weights,float)
+    if not (np.isfinite(x).all() and np.isfinite(y).all() and np.isfinite(z).all()
+            and np.isfinite(w).all() and (w>0).all()):
+        return np.nan
+    if z.shape[1]:
+        z=z[:,np.ptp(z,axis=0)>0]
+        z=z-np.average(z,axis=0,weights=w)
+        scale=np.sqrt(np.average(z*z,axis=0,weights=w))
+        keep=scale>0
+        z=z[:,keep]/scale[keep]
+    z=np.column_stack([np.ones(len(x)),z])
+    sw=np.sqrt(w)
+    target=np.column_stack([x,y])
+    coef,_,rank,_=np.linalg.lstsq(z*sw[:,None],target*sw[:,None],rcond=None)
+    # At least five residual degrees of freedom beyond the target regression.
+    if len(x)-rank-1<5:
+        return np.nan
+    residual=target-z@coef
+    variance=np.average(residual**2,axis=0,weights=w)
+    total_var=np.average((target-np.average(target,axis=0,weights=w))**2,axis=0,weights=w)
+    if (variance<=np.maximum(total_var,1)*1e-12).any():
+        return np.nan
+    return pearson(residual[:,0],residual[:,1],w)
+
+def adjusted_correlations(d,geo,k=30,weighted=False,basic_controls=False,
+                          county_effects=False,extra_controls=()):
+    """Local partial Pearson on one common complete-case sample."""
+    coords=centers(geo)
+    d=d.loc[d.ine.isin(coords)].reset_index(drop=True).copy()
+    if "pct_born_catalonia" not in d:
+        d["pct_born_catalonia"]=100-d.pct_born_rest_spain-d.pct_born_abroad
+    if k<7 or len(d)<k:
+        raise ValueError("Mostra insuficient per a la finestra ajustada")
+    z=control_matrix(d,basic_controls,county_effects,extra_controls)
+    y=d.vote_pct.to_numpy()
+    w=d.weight.to_numpy() if weighted else None
+    xs={col:d[col].to_numpy() for col in MAP_PREDICTORS}
+    xyz=np.array([coords[i] for i in d.ine])
+    dist,indices=cKDTree(xyz).query(xyz,k=k)
+    records=[]
+    for i,neighbors in enumerate(indices):
+        row={"ine":d.ine.iloc[i],"n":k,
+             "radius_km":float(6371*2*np.arcsin(np.clip(dist[i,-1]/2,0,1)))}
+        for col,x in xs.items():
+            row[col]=partial_vector(x[neighbors],y[neighbors],z[neighbors],
+                                    w[neighbors] if w is not None else None)
+        records.append(row)
+    global_values={col:partial_vector(x,y,z,w) for col,x in xs.items()}
+    global_values["delta_r"]=global_values["pct_born_rest_spain"]-global_values["pct_born_abroad"]
+    return with_difference(pd.DataFrame(records)),global_values
