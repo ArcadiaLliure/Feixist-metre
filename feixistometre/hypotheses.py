@@ -216,6 +216,7 @@ def partial_vector(x, y, controls, weights=None):
             and np.isfinite(w).all() and (w>0).all()):
         return np.nan
     if z.shape[1]:
+        z=z[:,np.ptp(z,axis=0)>0]
         z=z-np.average(z,axis=0,weights=w)
         scale=np.sqrt(np.average(z*z,axis=0,weights=w))
         keep=scale>0
