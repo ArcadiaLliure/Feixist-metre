@@ -29,7 +29,7 @@ def build_story(geo, territory, election_scores, population, denominator="valid"
             scores = demo.assign(score=demo["pct_" + column]) if population is not None else empty
             base = "population"
             source = "Idescat · Cens anual de població 2025"
-        layer, upper = choropleth(geo, scores, "municipis", relative if idx == 0 else False, county_code)
+        layer, upper = choropleth(geo, scores, "municipis", relative if idx == 0 else True, county_code)
         lookup = scores.set_index("ine").to_dict("index")
         for f in layer["features"]:
             p = f["properties"]
