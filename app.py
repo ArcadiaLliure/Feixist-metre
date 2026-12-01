@@ -55,7 +55,7 @@ with st.sidebar:
         except Exception as e:
             st.error(str(e))
     den = st.selectbox("Denominador electoral", list(DENOMINATORS))
-    relative = st.radio("Escala electoral", ["Relativa", "Absoluta"]) == "Relativa"
+    st.caption("Escala dels mapes: de 0 al màxim municipal de cada indicador.")
     if raw:
         st.download_button("Descarrega el CSV electoral", raw, "resultats.csv", "text/csv")
 
@@ -99,7 +99,7 @@ atlas_tab, lab_tab = st.tabs(["Atles", "Laboratori d'hipòtesis"])
 with atlas_tab:
     try:
         payload = build_story(geo, territory, mm, population, DENOMINATORS[den],
-                              relative, None, selected, election_label)
+                              selected=selected, election_label=election_label)
         components.html(story_html(payload), height=780, scrolling=False)
     except Exception as e:
         st.error(f"No s'ha pogut generar el relat cartogràfic: {e}")
