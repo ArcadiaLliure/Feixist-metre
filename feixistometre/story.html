@@ -173,10 +173,10 @@ function setStage(i){
  if(i===active)return;active=i;const c=chapters[i];
  title.textContent=c.name;document.getElementById("chapter-number").textContent="0"+(i+1)+" / 0"+chapters.length;
  const corr=c.metric==="correlation";
- document.getElementById("gradient").style.background=corr?"linear-gradient(to right,#2166ac,#f7f7f7,#b2182b)":"linear-gradient(to right,#fff,#000)";
+ document.getElementById("gradient").style.background=corr?"linear-gradient(to right,#2166ac,#f7f7f7,#b2182b)":c.upper>0?"linear-gradient(to right,#fff,#000)":"#fff";
  document.getElementById("lower").textContent=corr?"−"+c.upper:"0%";
  document.getElementById("middle").textContent=corr?"0":"";
- upper.textContent=corr?"+"+c.upper:pct.format(c.upper)+"%";
+ upper.textContent=corr?"+"+c.upper:c.available===0?"—":pct.format(c.upper)+"%";
  source.textContent=c.source+" · Blau grisós: sense dades";
  applyStyles(i);
  panels.forEach((p,j)=>p.classList.toggle("active",i===j));
