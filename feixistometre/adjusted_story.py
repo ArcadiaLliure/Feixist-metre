@@ -12,14 +12,14 @@ def finite(value):
 def display(value):
     return f"{value:+.3f}".replace(".",",") if value is not None else "Sense dades"
 
-def adjusted_story(geo, local, global_values, selected=()):
+def adjusted_story(geo, local, global_values, selected=(), scope_label=""):
     lookup=local.set_index("ine").to_dict("index")
     chapters=[]
     for col in ORDER:
         delta=col=="delta_r"
         chapters.append({"name":LABELS[col],"metric":"correlation","value":finite(global_values.get(col)),
                          "upper":2 if delta else 1,"selected":list(selected),
-                         "source":"Correlació parcial ajustada",
+                         "source":"Correlació parcial ajustada" + (" · " + scope_label if scope_label else ""),
                          "description":("Vermell: correlació més positiva amb la resta d’Espanya. Blau: correlació més positiva amb l’estranger."
                                         if delta else "Vermell: associació positiva. Blau: associació negativa. Blanc: associació pròxima a zero.")})
     features=[]
@@ -39,3 +39,4 @@ def adjusted_story(geo, local, global_values, selected=()):
             "ine":p["ine"],"municipality":p["municipality"],"county":p["county"],
             "county_code":p["county_code"],"states":states}})
     return {"chapters":chapters,"geo":{"type":"FeatureCollection","features":features}}
+
