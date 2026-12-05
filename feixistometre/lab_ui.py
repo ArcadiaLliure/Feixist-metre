@@ -8,6 +8,7 @@ from .controls import load_controls
 from .birthplace_series import AGES, YEARS, SOURCE_URL, age_structure
 from .birthplace_lab import AGE_CONTROLS, scoped_frame, compare_scopes
 from .demography import SOURCE_YEAR
+from .generation_lab import render_generations
 from .hypotheses import (PREDICTORS, MAP_PREDICTORS, analysis_frame, global_correlations,
                          regression, model_sample, add_density, residual_moran,
                          adjusted_correlations)
@@ -126,9 +127,9 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
         st.caption("Les franges comparen proporcions dins de cada grup d'edat, no sobre el total municipal. "
                    "Els anys històrics es creuen amb la mateixa elecció i el catàleg municipal actual; "
                    "els canvis de límits i de composició poden afectar la comparabilitat.")
-        st.info("Pares i avis: CENSPH 535 no observa els vincles familiars ni el lloc de naixement dels ascendents. "
-                "Les generacions G1/G2 no es mostren com a dades municipals: cal una font o un model "
-                "independent calibrat i validat abans d'incorporar-les.")
+    with st.expander("Pares i avis · model generacional (estimació)", expanded=False):
+        render_generations(base_frame, population, geo, k, weighted, controls, counties,
+                           tuple(extras), selected)
     with st.expander("Informació metodològica"):
         st.markdown("""
 **Què mostren els mapes?** Correlació parcial de Pearson, amb els mateixos controls i ponderació per a les tres proporcions. En cada finestra dels municipis més propers, s'ajusten per OLS/WLS tant el vot com la proporció demogràfica als controls seleccionats, i es correlacionen els residus. La correlació global utilitza tota la mostra comuna. Si selecciones una comarca, el panell mostra la mediana dels valors locals, no una correlació comarcal recalculada.
@@ -170,4 +171,3 @@ Les finestres se solapen. S'exclouen valors sense dades, variància residual nul
             st.metric("Moran I dels residus (8 veïns)",f"{moran:+.3f}" if np.isfinite(moran) else "—")
             st.caption("Diagnòstic espacial descriptiu, sense p-valor.")
             st.dataframe(table,use_container_width=True)
-

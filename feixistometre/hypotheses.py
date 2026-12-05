@@ -236,18 +236,20 @@ def partial_vector(x, y, controls, weights=None):
     return pearson(residual[:,0],residual[:,1],w)
 
 def adjusted_correlations(d,geo,k=30,weighted=False,basic_controls=False,
-                          county_effects=False,extra_controls=()):
+                          county_effects=False,extra_controls=(),predictors=None):
     """Local partial Pearson on one common complete-case sample."""
+    default_birthplaces = predictors is None
+    predictors = tuple(MAP_PREDICTORS) if default_birthplaces else tuple(predictors)
     coords=centers(geo)
     d=d.loc[d.ine.isin(coords)].reset_index(drop=True).copy()
-    if "pct_born_catalonia" not in d:
+    if default_birthplaces and "pct_born_catalonia" not in d:
         d["pct_born_catalonia"]=100-d.pct_born_rest_spain-d.pct_born_abroad
     if k<7 or len(d)<k:
         raise ValueError("Mostra insuficient per a la finestra ajustada")
     z=control_matrix(d,basic_controls,county_effects,extra_controls)
     y=d.vote_pct.to_numpy()
     w=d.weight.to_numpy() if weighted else None
-    xs={col:d[col].to_numpy() for col in MAP_PREDICTORS}
+    xs={col:d[col].to_numpy() for col in predictors}
     xyz=np.array([coords[i] for i in d.ine])
     dist,indices=cKDTree(xyz).query(xyz,k=k)
     records=[]
@@ -259,5 +261,21 @@ def adjusted_correlations(d,geo,k=30,weighted=False,basic_controls=False,
                                     w[neighbors] if w is not None else None)
         records.append(row)
     global_values={col:partial_vector(x,y,z,w) for col,x in xs.items()}
-    global_values["delta_r"]=global_values["pct_born_rest_spain"]-global_values["pct_born_abroad"]
-    return with_difference(pd.DataFrame(records)),global_values
+    local = pd.DataFrame(records)
+    if default_birthplaces:
+        global_values["delta_r"]=global_values["pct_born_rest_spain"]-global_values["pct_born_abroad"]
+        local = with_difference(local)
+    return local,global_values
+
+def descriptive_coefficients(d, predictors, weighted=False, basic_controls=False,
+                             county_effects=False, extra_controls=()):
+    """OLS/WLS point estimates for synthetic predictors; no nominal inference."""
+    predictors = tuple(predictors)
+    z = control_matrix(d, basic_controls, county_effects, extra_controls)
+    x = np.column_stack([np.ones(len(d)), d[list(predictors)].to_numpy(float), z])
+    target_count = len(predictors)+1
+    if len(d) <= x.shape[1]+1 or not np.isfinite(x).all() or np.linalg.matrix_rank(x)<x.shape[1]:
+        raise ValueError("Mostra insuficient o col·linearitat a la regressió generacional")
+    model = sm.WLS(d.vote_pct.to_numpy(), x, weights=d.weight.to_numpy()) if weighted else sm.OLS(d.vote_pct.to_numpy(), x)
+    result = model.fit()
+    return dict(zip(predictors, result.params[1:target_count])), float(result.rsquared)
