@@ -64,3 +64,47 @@ El laboratori incorpora una instantània municipal d'[Idescat · El municipi en 
 L'importador addicional de l'[Atles de distribució de renda de les llars de l'INE](https://ine.es/dyngs/INEbase/es/operacion.htm?c=Estadistica_C&cid=1254736177088&idp=1254735976608&menu=resultados) selecciona dades 2024, només municipis (sense districtes ni seccions) i total de sexes. La font complementària s'incorpora quan la instantània i les metadades existeixen i passen les validacions; no s'imputen valors. Es pot executar `python -m feixistometre.controls` i `python -m feixistometre.ine_controls` per regenerar les instantànies. Cal revisar l'any de referència de cada variable i la disponibilitat de dades abans d'actualitzar un estudi.
 
 El tercer mapa mostra Δr = r(resta d'Espanya) − r(estranger) en escala fixa [−2,+2]. El signe indica quin coeficient és més positiu, no la diferència de magnitud absoluta ni una prova de significació. Els mapes continuen sent correlacions brutes. El model ajustat es compara amb un model brut estimat sobre la mateixa mostra de casos complets. Els intervals HC3 són nominals, i s'afegeix el Moran I descriptiu dels residus (8 veïns) com a diagnòstic espacial, no com a correcció inferencial. Els controls són seleccionables, no s'apliquen tots alhora per evitar col·linearitat i pèrdua de cobertura. S'inclou una anàlisi de sensibilitat a finestres de 15, 30, 50 i 100 municipis.
+
+
+### Ampliació demogràfica: lloc de naixement per edat i any
+
+El selector **Població de referència** del laboratori manté les candidatures, el denominador electoral, els controls i la finestra espacial de l'anàlisi original. Permet substituir les tres proporcions de lloc de naixement per:
+
+- Total municipal de 2025 (mode original).
+- Franges 0–19, 20–39, 40–59 i 60+ de 2025 (població de cada franja com a denominador).
+- Total municipal de 2001, 2011 i 2021–2025 (població de cada any com a denominador).
+
+Els mapes, la regressió i els diagnòstics es recalculen amb la composició seleccionada. La categoria de referència de la regressió continua sent els nascuts a Catalunya dins del mateix univers. La mida i la densitat municipals dels controls continuen referides a 2025. S'afegeixen tres controls opcionals d'estructura d'edat amb el grup 0–19 de referència. El desglossament de la resta d'Espanya compara Pearson brut i parcial sobre una mostra comuna a totes les files (amb la ponderació i els controls seleccionats); l'elecció no canvia entre anys. La mostra dels mapes seleccionats pot diferir de la de la taula comparativa.
+
+**Font i reproducció:** [Idescat, CENSPH 535](https://www.idescat.cat/pub/?id=censph&n=535), export original en castellà `censph535mun.csv` (SHA-256: `77b8926ec757ffd50a055f0bd9bdfb9196fc76b309f1d9263598817794f09b2b`). Es compten només els registres de sexe total i concepte població, s'exclou la fila Catalunya i s'agreguen les franges quinquennals completes. Els totals publicats es conserven, no se substitueixen per la suma de categories; s'admet l'arrodoniment independent de la font amb una tolerància de sis persones per cel·la quinquennal agregada. Els fitxers reduïts `data/demography/censph-535-*.csv` conserven les xifres absolutes. No cal descarregar el fitxer original a cada execució:
+
+```bash
+python -m feixistometre.birthplace_series censph535mun.csv
+python -m unittest discover -s tests
+```
+
+Les fonts de 2025 coincideixen en els quatre recomptes totals per als 947 municipis. La Canonja no té dades el 2001 i una franja 0–19 no té residents el 2025; els percentatges corresponents queden absents i no s'imputen com a zeros. Es resol la correspondència de noms amb les normalitzacions ja documentades i les unions electorals es fan per INE. Per als anys històrics s'empra el catàleg municipal actual: els canvis territorials històrics poden limitar la comparabilitat.
+
+**Límits:** la taula no segueix individus o famílies al llarg del temps. Les franges d'edat no equivalen a generacions migratòries. Ni el CSV ni les correlacions permeten identificar el lloc de naixement dels pares o avis (G1/G2) ni el vot individual. El bloc generacional següent és un model sintètic calibrat a escala catalana, no una observació ni una validació genealògica municipal.
+
+
+### Model generacional G0/G1/G2 (estimació sintètica)
+
+Al laboratori, el bloc **Pares i avis · model generacional (estimació)** compara quatre indicadors sobre la població total municipal de 2025: G0 (nascuts a la resta d'Espanya, observat); G1 (nascuts a Catalunya amb almenys un progenitor nascut a la resta d'Espanya); G2 (nascuts a Catalunya amb tots dos progenitors nascuts a Catalunya i almenys un avi nascut a la resta d'Espanya); i la suma G0+G1+G2. Els grups no se solapen. G1 admet un altre progenitor nascut a l'estranger; G2 admet altres avis nascuts a l'estranger. No es tracta de nacionalitat, identitat o genealogia personal.
+
+**Calibratge:** [CED, Origen de la població. Catalunya, 1920–2021, p. 16](https://ced.cat/wp-content/uploads/2024/02/PUB_Cat40_CED_web_v3-1.pdf#page=16). Els marges centrals de 2021 són G1 amb algun progenitor de fora (65,8 − 35,9 = 29,9% del total), G1 amb progenitor de la resta d'Espanya (29,9% × 74,2% = 22,1858% del total), i G2 amb algun avi de fora (75 − 65,8 ≈ 9,2% del total). Aquest darrer marge procedeix d'una aproximació del CED, no d'un cens dels avis; no identifica la procedència concreta dels avis. El model distribueix aquest marge entre resta d'Espanya i estranger d'acord amb les proxies. Les xifres són arrodonides a la font.
+
+**Model:** per cada cohort quinquennal de nascuts a Catalunya, es pren la composició de naixement de la cohort presumpta del progenitor/avi a l'any censal disponible més pròxim al naixement del seu descendent (2001–2025, limitat a l'any d'estudi). S'utilitza el punt mig de l'edat (87 anys per a 85+), i s'aplica un salt generacional central de 30 anys. Per cohorts més antigues s'utilitza el primer cens disponible i l'interval obert 85+. Es regularitza la distribució municipal amb 100 pseudorecomptes de la mateixa cohort de Catalunya (incloent una persona per categoria per evitar zeros). A les cel·les absents s'utilitza només el prior regional. És una proxy de població resident, no una observació de qui va tenir fills ni del municipi on vivia la família.
+
+La distribució de naixement del progenitor es transforma mitjançant dos multiplicadors d'odds (resta d'Espanya i estranger respecte de Catalunya) ajustats només als dos marges G1 de 2021. Amb probabilitat marginal p d'una categoria i homogàmia h, la probabilitat que almenys un progenitor pertanyi a la categoria és 1 − [h(1−p) + (1−h)(1−p)^2]. La probabilitat de dos progenitors nascuts a Catalunya és h*p_C + (1−h)*p_C^2. Per a G2 es multiplica aquesta probabilitat per la probabilitat de tenir algun avi de la resta d'Espanya, assumint independència de les dues parelles d'avis condicionada a la proxy. S'ajusta un multiplicador comú per als avis nascuts fora al marge aproximat G2 de 2021. Els paràmetres s'apliquen a 2025 i s'agrega amb la població nascuda a Catalunya de cada edat, conservant els totals publicats. Cap vot participa en el calibratge.
+
+**Sensibilitat:** cinc escenaris deterministes varien el salt (25/30/35), l'homogàmia (0,15/0,30/0,45), el prior (50/100/200) i els marges aproximats G1 i G2. Els mínims/màxims són rangs dels escenaris examinats, **no intervals de confiança**. El calibratge català no valida les estimacions de cada municipi i no permet descartar errors territorials sistemàtics; les inferències locals i les correlacions són exploratòries. La taula de Pearson brut/ajustat usa la mateixa mostra i ponderació en els cinc escenaris; els mapes reusen la finestra local i els controls corrents. El bloc generacional sempre és 2025, encara que el selector superior sigui un altre any o franja. Les regressions del model observat no es modifiquen. La regressió múltiple generacional opcional inclou G0, G1, G2 i nascuts a l'estranger, deixant com a referència la resta de residents; exclou la suma G0+G1+G2. Mostra coeficients descriptius i R² per escenari, sense intervals ni p-valors nominals per als predictors sintètics.
+
+**Reproducció:** amb l'export original CENSPH 535 en castellà (mateix SHA-256 documentat més amunt):
+
+```bash
+python -m feixistometre.generations censph535mun.csv
+python -m unittest discover -s tests
+```
+
+El desplegament llegeix `data/demography/generations-2025.csv` i `generations-2025.json` (paràmetres, marges calibrats i agregats per escenari); no necessita el fitxer original. Les estimacions només utilitzen les estadístiques agregades per edat i lloc de naixement.

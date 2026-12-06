@@ -18,7 +18,7 @@ def fixture():
     features=[]
     for i,code in enumerate(codes):
         lon=1+i*.01
-        features.append({"type":"Feature","properties":{"ine":code,"municipality":code,"county":"Test"},
+        features.append({"type":"Feature","properties":{"ine":code,"municipality":code,"county":"Test","county_code":"01"},
             "geometry":{"type":"Polygon","coordinates":[[[lon,41],[lon+.005,41],[lon+.005,41.005],[lon,41.005],[lon,41]]]}})
     return election,population,{"type":"FeatureCollection","features":features}
 

@@ -5,6 +5,10 @@ import numpy as np
 import streamlit as st
 import streamlit.components.v1 as components
 from .controls import load_controls
+from .birthplace_series import AGES, YEARS, SOURCE_URL, age_structure
+from .birthplace_lab import AGE_CONTROLS, scoped_frame, compare_scopes
+from .demography import SOURCE_YEAR
+from .generation_lab import render_generations
 from .hypotheses import (PREDICTORS, MAP_PREDICTORS, analysis_frame, global_correlations,
                          regression, model_sample, add_density, residual_moran,
                          adjusted_correlations)
@@ -37,12 +41,34 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
     if metadata:
         frame=frame.merge(official,on="ine",how="left",validate="one_to_one")
     st.caption("Candidatures: "+", ".join(selected)+" · "+election_label)
+    base_frame = frame
+    scope = st.radio("Població de referència",
+                     ["Total actual", "Per edat", "Històric"], horizontal=True, key="lab_scope")
+    year, age = SOURCE_YEAR, "all"
+    if scope == "Per edat":
+        age = st.selectbox("Franja d'edat", list(AGES)[1:], format_func=AGES.get, key="lab_age")
+    elif scope == "Històric":
+        year = st.selectbox("Any demogràfic", YEARS, index=len(YEARS)-1, key="lab_year")
+    scope_label = f"{year} · {AGES[age]}"
+    try:
+        base_frame = base_frame.merge(age_structure(population), on="ine", how="left", validate="one_to_one")
+        frame = base_frame if scope == "Total actual" else scoped_frame(base_frame, population, year, age)
+    except (OSError, ValueError) as exc:
+        st.warning(f"Sèrie demogràfica no disponible: {exc}")
+        if scope != "Total actual":
+            return
+        frame = base_frame
+    st.caption(f"Composició per lloc de naixement: {scope_label}. "
+               "El denominador és la població resident de l'any i franja seleccionats; "
+               "la mida municipal i l'estructura d'edat dels controls són de 2025.")
+    st.caption(f"Font de l'ampliació: [Idescat · CENSPH 535]({SOURCE_URL}).")
     mode=st.radio("Ponderació",["Cada municipi pesa igual","Ponderat pel denominador electoral"],horizontal=True,key="lab_weight")
     weighted=mode.startswith("Ponderat")
     controls=st.checkbox("Controlar per mida del municipi i participació electoral",value=True,key="lab_controls")
     counties=st.checkbox("Afegir efectes fixos comarcals",key="lab_counties")
     labels={"log_population":"Grandària municipal (log població)",
             "log_density":"Densitat de població (log, aproximada a partir de la geometria)"}
+    labels.update(AGE_CONTROLS)
     labels.update({col:m["display"]+" · "+m["period"]+" · "+m["unit"] for col,m in metadata.items()})
     available=[col for col in labels if col in frame and frame[col].notna().sum()>=5 and frame[col].nunique()>1]
     if controls:
@@ -67,12 +93,12 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
     k=st.slider("Municipis per finestra local",min_value=7,max_value=min(100,len(sample)),
                 value=min(30,len(sample)),step=1,key="lab_k_adjusted")
     local,global_values=cached_adjusted(sample,geo,k,weighted,controls,counties,tuple(extras))
-    st.subheader("Correlacions ajustades")
+    st.subheader(f"Correlacions ajustades · {scope_label}")
     for box,(col,label) in zip(st.columns(3),MAP_PREDICTORS.items()):
         box.metric(label,display(finite(global_values.get(col))))
     st.caption("Fes scroll al panell lateral per canviar d'indicador; sobre el mapa, la roda fa zoom.")
-    components.html(story_html(adjusted_story(geo,local,global_values,selected)),height=780,scrolling=False)
-    st.download_button("Exporta els valors locals",local.merge(sample[["ine","municipality","county"]],on="ine",validate="one_to_one").to_csv(index=False).encode("utf-8-sig"),"correlacions_ajustades.csv",key="lab_adjusted_export")
+    components.html(story_html(adjusted_story(geo,local,global_values,selected,scope_label)),height=780,scrolling=False)
+    st.download_button("Exporta els valors locals",local.merge(sample[["ine","municipality","county"]],on="ine",validate="one_to_one").assign(year=year, age=age).to_csv(index=False).encode("utf-8-sig"),"correlacions_ajustades.csv",key="lab_adjusted_export")
     st.subheader("Comparació del model brut i ajustat")
     model_results=None
     try:
@@ -86,6 +112,24 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
         model_results=(table,difference,r2,base_diff,base_r2)
     except ValueError as exc:
         st.warning(str(exc))
+    with st.expander("Desglossament de nascuts a la resta d’Espanya", expanded=True):
+        st.markdown("Comparació de les correlacions amb el mateix resultat electoral, "
+                    "per franges d'edat (2025) i anys històrics. "
+                    "La taula utilitza una mostra comuna a totes les files i els controls seleccionats.")
+        try:
+            comparison = compare_scopes(base_frame, population, weighted, controls, counties, tuple(extras))
+            st.dataframe(comparison, hide_index=True, use_container_width=True)
+            st.download_button("Exporta la comparació per edat i any",
+                               comparison.to_csv(index=False).encode("utf-8-sig"),
+                               "comparacio_demografica.csv", key="lab_scope_export")
+        except (OSError, ValueError) as exc:
+            st.warning(f"No es pot calcular el desglossament: {exc}")
+        st.caption("Les franges comparen proporcions dins de cada grup d'edat, no sobre el total municipal. "
+                   "Els anys històrics es creuen amb la mateixa elecció i el catàleg municipal actual; "
+                   "els canvis de límits i de composició poden afectar la comparabilitat.")
+    with st.expander("Pares i avis · model generacional (estimació)", expanded=False):
+        render_generations(base_frame, population, geo, k, weighted, controls, counties,
+                           tuple(extras), selected)
     with st.expander("Informació metodològica"):
         st.markdown("""
 **Què mostren els mapes?** Correlació parcial de Pearson, amb els mateixos controls i ponderació per a les tres proporcions. En cada finestra dels municipis més propers, s'ajusten per OLS/WLS tant el vot com la proporció demogràfica als controls seleccionats, i es correlacionen els residus. La correlació global utilitza tota la mostra comuna. Si selecciones una comarca, el panell mostra la mediana dels valors locals, no una correlació comarcal recalculada.
@@ -95,6 +139,8 @@ Les tres proporcions de naixement es tracten per separat: no s'ajusten les unes 
 Les finestres se solapen. S'exclouen valors sense dades, variància residual nul·la o menys de cinc graus de llibertat residuals. Les distàncies són entre centroides. No s'imputen valors ni es fan contrasts locals de significació.
 
 **Regressió múltiple:** categoria de referència, nascuts a Catalunya. Els coeficients demogràfics són punts percentuals de vot per cada punt percentual de la proporció, mantenint constants les altres variables. Els controls tenen les seves pròpies unitats. Els dos models es calculen sobre la mateixa mostra. HC3 no corregeix l'autocorrelació espacial.
+
+**Franges i història:** els numeradors són els naixements de cada procedència dins del grup escollit i el denominador és la població publicada del mateix grup i any. No són generacions familiars. La població total de 2025 continua sent la base dels controls de mida i densitat. Els controls d'edat opcionals són percentatges sobre la població de 2025; el grup 0–19 és la referència omesa per evitar redundància. La Canonja no té dades el 2001; els grups sense residents no tenen percentatge. Les dades absents no s'imputen.
 
 **Límits:** aquestes associacions agregades no identifiquen qui vota cada candidatura ni estableixen causalitat. Lloc de naixement no és nacionalitat ni identitat lingüística. Les dades corresponen a anys diferents.
 """)

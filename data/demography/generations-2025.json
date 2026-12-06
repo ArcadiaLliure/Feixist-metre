@@ -1,0 +1,113 @@
+{
+  "year": 2025,
+  "calibration_year": 2021,
+  "source": "https://ced.cat/wp-content/uploads/2024/02/PUB_Cat40_CED_web_v3-1.pdf#page=16",
+  "method": "cohort-proxy-v1",
+  "scenarios": {
+    "central": {
+      "name": "central",
+      "gap": 30,
+      "homogamy": 0.3,
+      "prior": 100,
+      "parent_any": 0.29900000000000004,
+      "parent_rest_fraction": 0.742,
+      "grand_any": 0.09199999999999997,
+      "parent_rest_shift": -0.5793042333450694,
+      "parent_foreign_shift": -0.3983324802398292,
+      "grand_shift": -2.3824350929621025,
+      "calibration_g1_any": 0.2990000000000001,
+      "calibration_g1_rest": 0.22185800000000006,
+      "calibration_g2_any": 0.09199999999999964,
+      "aggregate_2025_pct": {
+        "pct_g0": 13.506302093295943,
+        "pct_g1": 20.01013582819783,
+        "pct_g2": 8.080001977685312,
+        "pct_g012": 41.596439899179074
+      }
+    },
+    "s1": {
+      "name": "s1",
+      "gap": 25,
+      "homogamy": 0.15,
+      "prior": 50,
+      "parent_any": 0.294,
+      "parent_rest_fraction": 0.722,
+      "grand_any": 0.072,
+      "parent_rest_shift": -0.5730680648679399,
+      "parent_foreign_shift": -0.3984134971916711,
+      "grand_shift": -2.644964269885536,
+      "calibration_g1_any": 0.29400000000000004,
+      "calibration_g1_rest": 0.212268,
+      "calibration_g2_any": 0.07199999999999937,
+      "aggregate_2025_pct": {
+        "pct_g0": 13.506302093295943,
+        "pct_g1": 18.96172457618511,
+        "pct_g2": 6.069888947546392,
+        "pct_g012": 38.537915617027444
+      }
+    },
+    "s2": {
+      "name": "s2",
+      "gap": 35,
+      "homogamy": 0.45,
+      "prior": 200,
+      "parent_any": 0.304,
+      "parent_rest_fraction": 0.762,
+      "grand_any": 0.112,
+      "parent_rest_shift": -0.5211133018607006,
+      "parent_foreign_shift": -0.26396133853312126,
+      "grand_shift": -2.0209044423911675,
+      "calibration_g1_any": 0.30399999999999994,
+      "calibration_g1_rest": 0.23164799999999997,
+      "calibration_g2_any": 0.11200000000000003,
+      "aggregate_2025_pct": {
+        "pct_g0": 13.506302093295943,
+        "pct_g1": 20.990433737896023,
+        "pct_g2": 10.26203999042155,
+        "pct_g012": 44.75877582161351
+      }
+    },
+    "s3": {
+      "name": "s3",
+      "gap": 25,
+      "homogamy": 0.45,
+      "prior": 200,
+      "parent_any": 0.299,
+      "parent_rest_fraction": 0.742,
+      "grand_any": 0.112,
+      "parent_rest_shift": -0.2782385250561381,
+      "parent_foreign_shift": -0.27282703250911283,
+      "grand_shift": -1.890704247583442,
+      "calibration_g1_any": 0.2990000000039257,
+      "calibration_g1_rest": 0.22185799999828973,
+      "calibration_g2_any": 0.11199999999999989,
+      "aggregate_2025_pct": {
+        "pct_g0": 13.506302093295943,
+        "pct_g1": 19.83680456416955,
+        "pct_g2": 9.447846408671413,
+        "pct_g012": 42.79095306613691
+      }
+    },
+    "s4": {
+      "name": "s4",
+      "gap": 35,
+      "homogamy": 0.15,
+      "prior": 50,
+      "parent_any": 0.299,
+      "parent_rest_fraction": 0.742,
+      "grand_any": 0.072,
+      "parent_rest_shift": -0.8076618906140688,
+      "parent_foreign_shift": -0.38733973858313714,
+      "grand_shift": -2.771283020248513,
+      "calibration_g1_any": 0.2990000000000344,
+      "calibration_g1_rest": 0.22185799999998398,
+      "calibration_g2_any": 0.0719999999999999,
+      "aggregate_2025_pct": {
+        "pct_g0": 13.506302093295943,
+        "pct_g1": 20.091718275994207,
+        "pct_g2": 6.574878153490481,
+        "pct_g012": 40.172898522780635
+      }
+    }
+  }
+}
