@@ -46,3 +46,18 @@ def adjusted_story(geo, local, global_values, selected=(), scope_label="", label
             "ine":p["ine"],"municipality":p["municipality"],"county":p["county"],
             "county_code":p["county_code"],"states":states}})
     return {"chapters":chapters,"geo":{"type":"FeatureCollection","features":features}}
+
+
+def fold_story_alternatives(payload, index, default_label, labels):
+    """Keep contiguous alternative indicators inside a single map stage."""
+    count = len(labels)
+    chapters = payload["chapters"]
+    alternatives = chapters[index + 1:index + 1 + count]
+    chapters[index]["variants"] = {"base": {"label": default_label},
+                                   **{key: {"label": label, **entry} for (key, label), entry
+                                      in zip(labels.items(), alternatives, strict=True)}}
+    del chapters[index + 1:index + 1 + count]
+    for feature in payload["geo"]["features"]:
+        states = feature["properties"]["states"]
+        states[index]["variants"] = dict(zip(labels, states[index + 1:index + 1 + count], strict=True))
+        del states[index + 1:index + 1 + count]

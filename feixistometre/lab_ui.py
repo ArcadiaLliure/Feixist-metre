@@ -13,7 +13,7 @@ from .generations import ANCESTRY_LABEL, ANCESTRY_PREDICTOR, MODEL_YEAR, ancestr
 from .hypotheses import (PREDICTORS, MAP_PREDICTORS, analysis_frame, global_correlations,
                          regression, model_sample, add_density, residual_moran,
                          adjusted_correlations)
-from .adjusted_story import LABELS, adjusted_story, display, finite
+from .adjusted_story import LABELS, adjusted_story, display, finite, fold_story_alternatives
 from .story import story_html
 
 @st.cache_data(show_spinner=False)
@@ -107,47 +107,50 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
     for box,(col,label) in zip(st.columns(3),MAP_PREDICTORS.items()):
         box.metric(label,display(finite(global_values.get(col))))
     st.caption("Fes scroll al panell lateral per canviar d'indicador; sobre el mapa, la roda fa zoom.")
-    ancestry_label = ANCESTRY_LABEL
-    parent_count = None
-    if year == MODEL_YEAR and age == "all":
-        options = {None: "Ascendents (G1+G2)", 0: "0 progenitors", 1: "1 progenitor", 2: "2 progenitors"}
-        parent_count = st.radio("Cinquè mapa · Progenitors nascuts a la resta d’Espanya",
-                                list(options), format_func=options.get, horizontal=True,
-                                key="lab_ancestry_parent_count")
-    ancestry_note = (f"Escenari central de {MODEL_YEAR}: percentatge estimat de nascuts a Catalunya "
-                     "amb algun progenitor nascut a la resta d’Espanya (G1), o amb tots dos pares "
-                     "nascuts a Catalunya i algun avi o àvia nascut a la resta d’Espanya (G2). "
-                     "Exclou els nascuts a la resta d’Espanya (G0). No és una dada censal.")
-    if parent_count is not None:
-        ancestry_label = f"{options[parent_count]} de la resta d’Espanya (estimació)"
-        ancestry_note = (f"Escenari central de {MODEL_YEAR}: nascuts a Catalunya amb exactament "
-                         f"{options[parent_count]} amb lloc de naixement a la resta d’Espanya, com a percentatge "
-                         "del total de residents del municipi. No és una dada censal ni de nacionalitat. "
-                         "El grup de 0 pot incloure persones amb avis nascuts a la resta d’Espanya.")
-    # Keep the existing maps and comparison samples unchanged.
+    ancestry_note = (f"Escenari central de {MODEL_YEAR}: nascuts a Catalunya amb algun progenitor "
+                     "de la resta d’Espanya (G1), o amb tots dos pares nascuts a Catalunya i algun "
+                     "avi o àvia de la resta d’Espanya (G2). No inclou G0 ni és una dada censal.")
+    options = {None: "Ascendents (G1+G2)", 0: "0 progenitors", 1: "1 progenitor", 2: "2 progenitors"}
+    labels = {**LABELS, ANCESTRY_PREDICTOR: ANCESTRY_LABEL}
+    notes = {ANCESTRY_PREDICTOR: ancestry_note}
+    alternatives = {}
     local[ANCESTRY_PREDICTOR] = np.nan
     global_values[ANCESTRY_PREDICTOR] = None
     if year == MODEL_YEAR and age == "all":
-        try:
-            ancestry, ancestry_r, ancestry_n = cached_ancestry(
-                sample, population, geo, k, weighted, controls, counties, tuple(extras), parent_count,
+        for count, option in options.items():
+            col = ANCESTRY_PREDICTOR if count is None else f"{ANCESTRY_PREDICTOR}_{count}"
+            note = ancestry_note if count is None else (
+                f"Escenari central de {MODEL_YEAR}: nascuts a Catalunya amb exactament "
+                f"{option} nascut" + ("s" if count != 1 else "") +
+                " a la resta d’Espanya, com a percentatge del total municipal. "
+                "És una estimació, no una dada censal ni de nacionalitat."
+                + (" Pot incloure persones amb avis de la resta d’Espanya." if count == 0 else "")
             )
-            local = local.drop(columns=ANCESTRY_PREDICTOR).merge(
-                ancestry, on="ine", how="left", validate="one_to_one",
-            )
-            global_values[ANCESTRY_PREDICTOR] = ancestry_r
-            ancestry_note += f" Mostra: {ancestry_n} municipis amb estimació."
-        except (OSError, ValueError) as exc:
-            ancestry_note += f" Sense dades: {exc}"
+            try:
+                ancestry, r, n = cached_ancestry(
+                    sample, population, geo, k, weighted, controls, counties, tuple(extras), count,
+                )
+                local = local.drop(columns=col, errors="ignore").merge(
+                    ancestry.rename(columns={ANCESTRY_PREDICTOR: col}), on="ine", how="left", validate="one_to_one",
+                )
+                global_values[col] = r
+                note += f" Mostra: {n} municipis amb estimació."
+            except (OSError, ValueError):
+                if count is not None:
+                    continue
+                note += " Sense prou municipis amb estimació per a la finestra seleccionada."
+            labels[col] = ANCESTRY_LABEL if count is None else f"{option} de la resta d’Espanya (estimació)"
+            notes[col] = note
+            if count is not None:
+                alternatives[col] = option
     else:
-        ancestry_note += f" Disponible només per al conjunt de la població de {MODEL_YEAR}."
-    payload = adjusted_story(
-        geo, local, global_values, selected, scope_label,
-        labels={**LABELS, ANCESTRY_PREDICTOR: ancestry_label},
-        notes={ANCESTRY_PREDICTOR: ancestry_note},
-    )
+        notes[ANCESTRY_PREDICTOR] += f" Disponible només per al conjunt de la població de {MODEL_YEAR}."
+    payload = adjusted_story(geo, local, global_values, selected, scope_label, labels=labels, notes=notes)
+    payload["storageKey"] = "feixistometre:correlacions-ajustades:v1"
+    if alternatives:
+        fold_story_alternatives(payload, len(LABELS), options[None], alternatives)
     components.html(story_html(payload), height=780, scrolling=False)
-    st.download_button("Exporta els valors locals",local.merge(sample[["ine","municipality","county"]],on="ine",validate="one_to_one").assign(year=year, age=age, indicador_ascendents=ancestry_label).to_csv(index=False).encode("utf-8-sig"),"correlacions_ajustades.csv",key="lab_adjusted_export")
+    st.download_button("Exporta els valors locals",local.merge(sample[["ine","municipality","county"]],on="ine",validate="one_to_one").assign(year=year, age=age).to_csv(index=False).encode("utf-8-sig"),"correlacions_ajustades.csv",key="lab_adjusted_export")
     st.subheader("Comparació del model brut i ajustat")
     model_results=None
     try:

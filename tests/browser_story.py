@@ -1,12 +1,26 @@
 """Browser regression test: run with python tests/browser_story.py."""
 import sys
+from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from test_story import fixture
 import copy
+from html import escape
 from feixistometre.story import build_story, story_html
+from feixistometre.adjusted_story import adjusted_story, fold_story_alternatives, LABELS
+import pandas as pd
 from playwright.sync_api import sync_playwright
+
+def prepare_page(page):
+    page.route("https://tile.openstreetmap.org/**", lambda route: route.abort())
+    # Optional local copy of the exact Leaflet version for an offline browser run.
+    if path := environ.get("LEAFLET_TEST_DIR"):
+        for name, kind in (("leaflet.js", "application/javascript"), ("leaflet.css", "text/css")):
+            asset = Path(path) / name
+            page.route(f"https://unpkg.com/leaflet@1.9.4/dist/{name}",
+                       lambda route, _request, asset=asset, kind=kind: route.fulfill(path=asset, content_type=kind))
+
 
 def check(page):
     page.wait_for_function("document.querySelector('#story').dataset.stage === '0'")
@@ -114,17 +128,59 @@ def search_fixture():
             frame.loc[len(frame)] = row
     return geo,territory,election,population
 
+def check_variant(browser):
+    geo, *_ = search_fixture()
+    labels = {**LABELS, "ancestry": "Ascendents (estimació)",
+              "parents0": "0 progenitors", "parents1": "1 progenitor", "parents2": "2 progenitors"}
+    values = dict(zip(labels, [0.1, 0.2, 0.3, -0.1, 0.2, -0.6, 0.35, 0.75], strict=True))
+    local = pd.DataFrame([{"ine": feature["properties"]["ine"], **values} for feature in geo["features"]])
+    payload = adjusted_story(geo, local, values, labels=labels)
+    fold_story_alternatives(payload, 4, "Ascendents (G1+G2)", {k: labels[k] for k in ("parents0","parents1","parents2")})
+    payload["storageKey"] = "browser-test-correlation-map"
+    # Same-origin srcdoc with the permissions of Streamlit's iframe.
+    wrapper = '<iframe style="width: 1190px;height:780px;border:0" sandbox="allow-scripts allow-same-origin" srcdoc="' + escape(story_html(payload), quote=True) + '"></iframe>'
+    page = browser.new_page(viewport={"width":1200,"height":800}, reduced_motion="reduce")
+    page.route("https://maps.test/story", lambda route: route.fulfill(status=200, body=wrapper, content_type="text/html; charset=utf-8"))
+    prepare_page(page)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto("https://maps.test/story", wait_until="load")
+    page.locator("iframe").wait_for()
+    frame = page.frames[1]
+    frame.wait_for_function("document.querySelector('#story').dataset.stage==='0'")
+    assert frame.locator("#nav button").count() == 5
+    frame.locator("#nav button").nth(4).click()
+    frame.wait_for_function("document.querySelector('#story').dataset.stage==='4'")
+    frame.evaluate("window.testMap = map; window.testZoom = map.getZoom(); window.testScroll = root.scrollTop;")
+    control = frame.get_by_label("Progenitors nascuts a la resta d’Espanya")
+    for option in ("0 progenitors", "1 progenitor", "2 progenitors"):
+        control.select_option(label=option)
+        assert frame.locator("#story").get_attribute("data-stage") == "4"
+        assert frame.locator("#title").inner_text() == option
+        assert frame.evaluate("window.testMap === map && window.testZoom === map.getZoom() && window.testScroll === root.scrollTop")
+    assert "+0,750" in frame.locator("#step-4 .chapter-stat").inner_text()
+    page.reload(wait_until="load")
+    frame = page.frames[1]
+    frame.wait_for_function("document.querySelector('#story').dataset.stage==='4'")
+    assert frame.get_by_label("Progenitors nascuts a la resta d’Espanya").input_value() == "parents2"
+    assert frame.locator("#title").inner_text() == "2 progenitors"
+    assert not errors, errors
+    page.close()
+
+
 with TemporaryDirectory() as tmp:
     path=Path(tmp)/"story.html"
     path.write_text(story_html(build_story(*search_fixture(),relative=False)),encoding="utf-8")
     with sync_playwright() as p:
-        browser=p.chromium.launch()
-        page=browser.new_page(viewport={"width":1200,"height":780})
-        page.route("https://tile.openstreetmap.org/**",lambda route:route.abort())
-        errors=[]
-        page.on("pageerror",lambda error:errors.append(str(error)))
-        page.goto(path.as_uri(),wait_until="load")
-        check(page)
-        assert not errors, errors
+        browser=p.chromium.launch(executable_path=environ.get("CHROME_EXECUTABLE") or None)
+        if "--variants-only" not in sys.argv:
+            page=browser.new_page(viewport={"width":1200,"height":780})
+            prepare_page(page)
+            errors=[]
+            page.on("pageerror",lambda error:errors.append(str(error)))
+            page.goto(path.as_uri(),wait_until="load")
+            check(page)
+            assert not errors, errors
+        check_variant(browser)
         browser.close()
-print("Scrollytelling: four stages, reverse scroll, popup and viewport preservation OK")
+print("Scrollytelling: variants in place and restored after iframe reload")

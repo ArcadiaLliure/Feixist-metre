@@ -16,6 +16,8 @@
 .legend-labels{display:flex;justify-content:space-between;font-size:12px;margin:4px 0}
 #source{font-size:11px;color:#5b626a}
 #steps{min-width:0}
+.map-variant{display:grid;gap:6px;font-size:13px;font-weight:650;margin:6px 0 2px}
+.map-variant select{width:100%;font:inherit;padding:8px 10px;border:1px solid #aeb8c3;border-radius:6px;background:#fff;color:#20242a}
 .step{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:clamp(14px,2.4vw,36px);border-bottom:1px solid #e1e4e6;opacity:.5;transition:opacity .25s;background:#f8f9fa}
 .step.active{opacity:1;background:#fff}
 .step h2{font-size:clamp(21px,2.6vw,32px);letter-spacing:-.04em;line-height:1.1;margin:10px 0}
@@ -74,20 +76,54 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 "use strict";
-const {chapters,geo}=JSON.parse(document.getElementById("data").textContent);
+const {chapters,geo,storageKey}=JSON.parse(document.getElementById("data").textContent);
 const root=document.getElementById("story"), steps=document.getElementById("steps"), nav=document.getElementById("nav");
 const title=document.getElementById("title"), upper=document.getElementById("upper"), source=document.getElementById("source");
 const mobile=()=>window.matchMedia("(max-width:680px)").matches;
 const reduced=()=>window.matchMedia("(prefers-reduced-motion:reduce)").matches;
 const fmt=new Intl.NumberFormat("ca-ES"), pct=new Intl.NumberFormat("ca-ES",{minimumFractionDigits:2,maximumFractionDigits:2});
 function element(tag,cls,content){const e=document.createElement(tag);if(cls)e.className=cls;if(content!==undefined)e.textContent=content;return e;}
-const panels=[],buttons=[],statNodes=[];
-chapters.forEach((c,i)=>{
+function restoreStory(){
+ if(!storageKey)return {};
+ try{return JSON.parse(sessionStorage.getItem(storageKey)) || {};}catch{return {};}
+}
+const savedStory=restoreStory();
+const variants=Object.create(null);
+function saveStory(){
+ if(!storageKey)return;
+ try{sessionStorage.setItem(storageKey,JSON.stringify({stage:active,variants}));}catch{/* Storage optional. */}
+}
+function chapterOf(i){const c=chapters[i];return c.variants?.[variants[i]]?.name?c.variants[variants[i]]:c;}
+const panels=[],buttons=[],statNodes=[],sources=[];
+chapters.forEach((base,i)=>{
+ if(base.variants)variants[i]=Object.hasOwn(base.variants,savedStory.variants?.[i])?savedStory.variants[i]:"base";
+ const c=chapterOf(i);
  const panel=element("section","step");panel.dataset.index=i;panel.id="step-"+i;
- panel.append(element("div","eyebrow","Etapa "+(i+1)+" / "+chapters.length),element("h2","",c.name),element("p","",c.description));
+ const heading=element("h2","",c.name), description=element("p","",c.description);
+ panel.append(element("div","eyebrow","Etapa "+(i+1)+" / "+chapters.length),heading);
+ if(base.variants){
+   const label=element("label","map-variant","Progenitors nascuts a la resta d’Espanya");
+   const select=element("select");
+   select.dataset.mapVariant=String(i);
+   for(const [key,option] of Object.entries(base.variants)){
+     const item=element("option","",option.label);item.value=key;select.append(item);
+   }
+   select.value=variants[i];
+   select.addEventListener("change",()=>{
+     variants[i]=select.value;
+     const next=chapterOf(i);
+     heading.textContent=next.name;description.textContent=next.description;sources[i].textContent=next.source;
+     buttons[i].title=next.name;buttons[i].setAttribute("aria-label",next.name);
+     refreshStats();
+     if(active===i)setStage(i,true);else saveStory();
+   });
+   label.append(select);panel.append(label);
+ }
+ panel.append(description);
  const stat=element("div","chapter-stat");panel.append(stat);statNodes.push(stat);
  if(c.selected.length)panel.append(element("small","","Candidatures: "+c.selected.join(", ")));
- panel.append(element("small","",c.source),element("div","",i<chapters.length-1?"↓ Continua fent scroll":"↑ Torna enrere fent scroll"));
+ const source=element("small","",c.source);sources.push(source);
+ panel.append(source,element("div","",i<chapters.length-1?"↓ Continua fent scroll":"↑ Torna enrere fent scroll"));
  steps.append(panel);panels.push(panel);
  const button=element("button","",String(i+1));button.type="button";button.title=c.name;button.setAttribute("aria-label",c.name);
  button.addEventListener("click",()=>goTo(i));nav.append(button);buttons.push(button);
@@ -101,7 +137,7 @@ map.getContainer().addEventListener("wheel", event => {
 },{passive:false});
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
 let active=-1, selection=null, clearMarker=null, previousView=null;
-function stateOf(feature,i){return feature.properties.states[i];}
+function stateOf(feature,i){const s=feature.properties.states[i];return s.variants?.[variants[i]]??s;}
 function isSelected(feature){
  const p=feature.properties;
  return !selection || (selection.type==="municipality" ? p.ine===selection.id : p.county_code===selection.id);
@@ -130,7 +166,8 @@ const polygons=L.geoJSON(geo,{
 }).addTo(map);
 if(polygons.getBounds().isValid())map.fitBounds(polygons.getBounds(),{padding:[15,15],animate:false});
 function refreshStats(){
- chapters.forEach((c,i)=>{
+ chapters.forEach((_,i)=>{
+   const c=chapterOf(i);
    if(c.metric==="correlation"){
      const node=statNodes[i];node.replaceChildren();
      let value=c.value;
@@ -169,8 +206,8 @@ function applyStyles(i){
    if(popup){layer.setPopupContent(s.popup);}
  });
 }
-function setStage(i){
- if(i===active)return;active=i;const c=chapters[i];
+function setStage(i,refresh=false){
+ if(i===active&&!refresh)return;active=i;const c=chapterOf(i);
  title.textContent=c.name;document.getElementById("chapter-number").textContent="0"+(i+1)+" / 0"+chapters.length;
  const corr=c.metric==="correlation";
  document.getElementById("gradient").style.background=corr?"linear-gradient(to right,#2166ac,#f7f7f7,#b2182b)":c.upper>0?"linear-gradient(to right,#fff,#000)":"#fff";
@@ -182,6 +219,7 @@ function setStage(i){
  panels.forEach((p,j)=>p.classList.toggle("active",i===j));
  buttons.forEach((b,j)=>{if(i===j)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
  root.dataset.stage=i;
+ saveStory();
 }
 const search=document.getElementById("search-input"), suggestions=document.getElementById("suggestions"), searchClear=document.getElementById("search-clear"), scope=document.getElementById("scope");
 const fold=v=>String(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[’‘]/g,"'").trim();
@@ -248,10 +286,10 @@ search.addEventListener("keydown",e=>{
 });
 searchClear.addEventListener("click",clearSelection);
 document.addEventListener("pointerdown",e=>{if(!document.getElementById("search-wrap").contains(e.target))closeSuggestions();});
-function goTo(i){
+function goTo(i,instant=false){
  const r=root.getBoundingClientRect(),p=panels[i].getBoundingClientRect();
  const target=root.scrollTop+p.top-r.top-(mobile()?root.clientHeight*.60:0);
- root.scrollTo({top:Math.max(0,target),behavior:reduced()?"auto":"smooth"});
+ root.scrollTo({top:Math.max(0,target),behavior:instant||reduced()?"instant":"smooth"});
 }
 function syncStage(){
  const r=root.getBoundingClientRect(), trigger=r.top+root.clientHeight*(mobile()?.82:.5);
@@ -266,6 +304,8 @@ panels.forEach(p=>observer.observe(p));
 root.addEventListener("scroll",onScroll,{passive:true});
 new ResizeObserver(()=>{map.invalidateSize({pan:false});onScroll();}).observe(document.getElementById("map"));
 refreshStats();
-setStage(0);
+const initial=Number.isInteger(savedStory.stage)&&savedStory.stage>=0&&savedStory.stage<panels.length?savedStory.stage:0;
+if(initial)goTo(initial,true);
+setStage(initial);
 </script>
 </body></html>
