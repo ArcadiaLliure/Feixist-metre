@@ -2,7 +2,10 @@ import unittest
 import numpy as np
 from feixistometre.hypotheses import analysis_frame, adjusted_correlations, partial_vector, MAP_PREDICTORS
 from feixistometre.adjusted_story import LABELS, adjusted_story
-from feixistometre.generations import ANCESTRY_LABEL, ANCESTRY_PREDICTOR, ancestry_correlations
+from feixistometre.generations import (ANCESTRY_LABEL, ANCESTRY_PREDICTOR, PARENT_COLUMNS,
+                                     PARENT_SNAPSHOT, SNAPSHOT, ancestry_correlations,
+                                     parent_count_probabilities)
+import pandas as pd
 from feixistometre.story import story_html
 from test_hypotheses import fixture
 
@@ -63,6 +66,33 @@ class AdjustedMapsTests(unittest.TestCase):
         self.assertIn("No és una dada censal", states[4]["popup"])
         with self.assertRaisesRegex(ValueError, "No hi ha prou municipis"):
             ancestry_correlations(sample, estimates, geo, len(sample), False, False, False, ())
+
+    def test_exact_parent_buckets_match_calibrated_g1(self):
+        for rho in (0, .30, 1):
+            p = np.array([0, .2, .5, 1])
+            zero, one, two = parent_count_probabilities(p, rho)
+            np.testing.assert_allclose(zero + one + two, 1)
+            np.testing.assert_allclose(one + two, 1 - (rho*(1-p) + (1-rho)*(1-p)**2))
+            self.assertTrue(np.all((zero >= 0) & (one >= 0) & (two >= 0)))
+        parents = pd.read_csv(PARENT_SNAPSHOT)
+        generations = pd.read_csv(SNAPSHOT)
+        self.assertListEqual(parents.name_key.tolist(), generations.name_key.tolist())
+        np.testing.assert_allclose(parents[PARENT_COLUMNS[1]] + parents[PARENT_COLUMNS[2]],
+                                   generations.pct_g1, atol=2e-7, rtol=0)
+
+    def test_parent_selection_uses_exact_bucket(self):
+        e, p, geo = fixture()
+        sample = analysis_frame(e, p)
+        estimates = sample[["ine"]].assign(**{
+            PARENT_COLUMNS[0]: 30 - sample.vote_pct,
+            PARENT_COLUMNS[1]: sample.vote_pct,
+            PARENT_COLUMNS[2]: 2 * sample.vote_pct,
+        })
+        for option, expected in ((0, -1), (1, 1), (2, 1)):
+            _, r, n = ancestry_correlations(sample, estimates, geo, 10, False, False,
+                                             False, (), parent_count=option)
+            self.assertEqual(n, len(sample))
+            self.assertAlmostEqual(r, expected)
 
 if __name__=="__main__":
     unittest.main()

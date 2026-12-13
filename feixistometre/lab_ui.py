@@ -9,7 +9,7 @@ from .birthplace_series import AGES, YEARS, SOURCE_URL, age_structure
 from .birthplace_lab import AGE_CONTROLS, scoped_frame, compare_scopes
 from .demography import SOURCE_YEAR
 from .generation_lab import cached_generations, render_generations
-from .generations import ANCESTRY_LABEL, ANCESTRY_PREDICTOR, MODEL_YEAR, ancestry_correlations
+from .generations import ANCESTRY_LABEL, ANCESTRY_PREDICTOR, MODEL_YEAR, ancestry_correlations, load_parent_counts
 from .hypotheses import (PREDICTORS, MAP_PREDICTORS, analysis_frame, global_correlations,
                          regression, model_sample, add_density, residual_moran,
                          adjusted_correlations)
@@ -17,9 +17,13 @@ from .adjusted_story import LABELS, adjusted_story, display, finite
 from .story import story_html
 
 @st.cache_data(show_spinner=False)
-def cached_ancestry(sample, territory, geo, k, weighted, controls, counties, extras):
-    estimates, _ = cached_generations(territory)
-    return ancestry_correlations(sample, estimates, geo, k, weighted, controls, counties, extras)
+def cached_ancestry(sample, territory, geo, k, weighted, controls, counties, extras, parent_count):
+    if parent_count is None:
+        estimates, _ = cached_generations(territory)
+    else:
+        estimates = load_parent_counts(territory)
+    return ancestry_correlations(sample, estimates, geo, k, weighted, controls,
+                                 counties, extras, parent_count=parent_count)
 
 @st.cache_data(show_spinner=False)
 def cached_adjusted(frame, geo, k, weighted, basic, counties, extras):
@@ -103,17 +107,30 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
     for box,(col,label) in zip(st.columns(3),MAP_PREDICTORS.items()):
         box.metric(label,display(finite(global_values.get(col))))
     st.caption("Fes scroll al panell lateral per canviar d'indicador; sobre el mapa, la roda fa zoom.")
+    ancestry_label = ANCESTRY_LABEL
+    parent_count = None
+    if year == MODEL_YEAR and age == "all":
+        options = {None: "Ascendents (G1+G2)", 0: "0 progenitors", 1: "1 progenitor", 2: "2 progenitors"}
+        parent_count = st.radio("Cinquè mapa · Progenitors nascuts a la resta d’Espanya",
+                                list(options), format_func=options.get, horizontal=True,
+                                key="lab_ancestry_parent_count")
     ancestry_note = (f"Escenari central de {MODEL_YEAR}: percentatge estimat de nascuts a Catalunya "
                      "amb algun progenitor nascut a la resta d’Espanya (G1), o amb tots dos pares "
                      "nascuts a Catalunya i algun avi o àvia nascut a la resta d’Espanya (G2). "
                      "Exclou els nascuts a la resta d’Espanya (G0). No és una dada censal.")
+    if parent_count is not None:
+        ancestry_label = f"{options[parent_count]} de la resta d’Espanya (estimació)"
+        ancestry_note = (f"Escenari central de {MODEL_YEAR}: nascuts a Catalunya amb exactament "
+                         f"{options[parent_count]} amb lloc de naixement a la resta d’Espanya, com a percentatge "
+                         "del total de residents del municipi. No és una dada censal ni de nacionalitat. "
+                         "El grup de 0 pot incloure persones amb avis nascuts a la resta d’Espanya.")
     # Keep the existing maps and comparison samples unchanged.
     local[ANCESTRY_PREDICTOR] = np.nan
     global_values[ANCESTRY_PREDICTOR] = None
     if year == MODEL_YEAR and age == "all":
         try:
             ancestry, ancestry_r, ancestry_n = cached_ancestry(
-                sample, population, geo, k, weighted, controls, counties, tuple(extras),
+                sample, population, geo, k, weighted, controls, counties, tuple(extras), parent_count,
             )
             local = local.drop(columns=ANCESTRY_PREDICTOR).merge(
                 ancestry, on="ine", how="left", validate="one_to_one",
@@ -126,11 +143,11 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
         ancestry_note += f" Disponible només per al conjunt de la població de {MODEL_YEAR}."
     payload = adjusted_story(
         geo, local, global_values, selected, scope_label,
-        labels={**LABELS, ANCESTRY_PREDICTOR: ANCESTRY_LABEL},
+        labels={**LABELS, ANCESTRY_PREDICTOR: ancestry_label},
         notes={ANCESTRY_PREDICTOR: ancestry_note},
     )
     components.html(story_html(payload), height=780, scrolling=False)
-    st.download_button("Exporta els valors locals",local.merge(sample[["ine","municipality","county"]],on="ine",validate="one_to_one").assign(year=year, age=age).to_csv(index=False).encode("utf-8-sig"),"correlacions_ajustades.csv",key="lab_adjusted_export")
+    st.download_button("Exporta els valors locals",local.merge(sample[["ine","municipality","county"]],on="ine",validate="one_to_one").assign(year=year, age=age, indicador_ascendents=ancestry_label).to_csv(index=False).encode("utf-8-sig"),"correlacions_ajustades.csv",key="lab_adjusted_export")
     st.subheader("Comparació del model brut i ajustat")
     model_results=None
     try:

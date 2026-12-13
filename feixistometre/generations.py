@@ -17,6 +17,8 @@ MODEL_YEAR = 2025
 CALIBRATION_YEAR = 2021
 SNAPSHOT = SOURCE_DIR / "generations-2025.csv"
 METADATA = SOURCE_DIR / "generations-2025.json"
+PARENT_SNAPSHOT = SOURCE_DIR / "parent-counts-2025.csv"
+PARENT_COLUMNS = {n: f"pct_parents_{n}_rest_spain" for n in range(3)}
 AGE_LABELS = [f"de {a} a {a+4} años" for a in range(0, 85, 5)] + ["85 años o más"]
 AGE_MIDPOINTS = np.arange(2, 88, 5)
 CENSUS_YEARS = (2001, 2011, 2021, 2022, 2023, 2024, 2025)
@@ -120,6 +122,28 @@ def pair_any(p, rho):
     return 1 - (rho*(1-p) + (1-rho)*(1-p)**2)
 
 
+def parent_count_probabilities(p, rho):
+    """Probabilities of exactly 0, 1 or 2 parents in the target category."""
+    p = np.asarray(p, dtype=float)
+    independent = 1 - rho
+    return (rho*(1-p) + independent*(1-p)**2,
+            2*independent*p*(1-p),
+            rho*p + independent*p**2)
+
+
+def parent_count_estimates(cubes, totals, year, scenario, fit):
+    """Aggregate modeled G1 composition over Catalonia-born resident cohorts."""
+    weights = native_weights(cubes, totals, year)
+    population = totals[year][:, 3]
+    parents = shift_probabilities(
+        ancestor_proxies(cubes, year, scenario.gap, scenario.prior, 1),
+        fit["parent_rest_shift"], fit["parent_foreign_shift"],
+    )
+    return {col: 100*(weights*prob).sum(axis=1)/population
+            for col, prob in zip(PARENT_COLUMNS.values(),
+                                 parent_count_probabilities(parents[..., 1], scenario.homogamy))}
+
+
 def both_catalonia(p, rho):
     return rho*p[..., 0] + (1-rho)*p[..., 0]**2
 
@@ -189,9 +213,13 @@ def build_snapshot(source, destination=SOURCE_DIR):
     output = pd.DataFrame({"name_key": keys, "population": totals[MODEL_YEAR][:, 3].astype(int)})
     metadata = {"year": MODEL_YEAR, "calibration_year": CALIBRATION_YEAR, "source": CED_URL,
                 "method": "cohort-proxy-v1", "scenarios": {}}
+    parent_output = pd.DataFrame({"name_key": keys})
     for scenario in SCENARIOS:
         fit = calibrate(cubes, totals, scenario)
         values = estimate_year(cubes, totals, MODEL_YEAR, scenario, fit)
+        if scenario.name == "central":
+            for col, data in parent_count_estimates(cubes, totals, MODEL_YEAR, scenario, fit).items():
+                parent_output[col] = data
         for col, data in values.items():
             if scenario.name == "central":
                 output[col] = data
@@ -203,6 +231,7 @@ def build_snapshot(source, destination=SOURCE_DIR):
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     output.to_csv(destination/SNAPSHOT.name, index=False, float_format="%.7f")
+    parent_output.to_csv(destination/PARENT_SNAPSHOT.name, index=False, float_format="%.7f")
     (destination/METADATA.name).write_text(json.dumps(metadata, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
     return output, metadata
 
@@ -227,13 +256,35 @@ def load_generations(territory, path=SNAPSHOT, metadata_path=METADATA):
     return keys.merge(data, on="name_key", how="left", validate="one_to_one").drop(columns="name_key"), metadata
 
 
-def ancestry_correlations(sample, estimates, geo, k, weighted, basic, counties, extras):
-    """Correlate central G1+G2, excluding G0, using the active map settings."""
+def load_parent_counts(territory, path=PARENT_SNAPSHOT):
+    """Join the central snapshot to official municipal keys without imputing."""
+    data = pd.read_csv(path, dtype={"name_key": str})
+    cols = list(PARENT_COLUMNS.values())
+    if (set(data.columns) != {"name_key", *cols} or len(data) != 947
+            or data.name_key.isna().any() or data.name_key.duplicated().any()
+            or not data[cols].apply(lambda v: v.between(0, 100)).all().all()
+            or data[cols].sum(axis=1).gt(100 + 1e-6).any()):
+        raise ValueError("Instantània de progenitors incompleta o invàlida.")
+    keys = territory[["ine", "municipality"]].copy()
+    keys["name_key"] = keys.municipality.map(name_key)
+    return keys[["ine", "name_key"]].merge(
+        data, on="name_key", how="left", validate="one_to_one",
+    ).drop(columns="name_key")
+
+
+def ancestry_correlations(sample, estimates, geo, k, weighted, basic, counties, extras,
+                          parent_count=None):
+    """Correlate central G1+G2 or exactly N parents with active map settings."""
     from .hypotheses import adjusted_correlations
 
-    joined = sample.merge(estimates[["ine", "pct_g1", "pct_g2"]], on="ine",
-                          how="left", validate="one_to_one")
-    joined[ANCESTRY_PREDICTOR] = joined["pct_g1"] + joined["pct_g2"]
+    if parent_count is None:
+        target = estimates[["ine"]].assign(
+            **{ANCESTRY_PREDICTOR: estimates["pct_g1"] + estimates["pct_g2"]},
+        )
+    else:
+        col = PARENT_COLUMNS[parent_count]
+        target = estimates[["ine", col]].rename(columns={col: ANCESTRY_PREDICTOR})
+    joined = sample.merge(target, on="ine", how="left", validate="one_to_one")
     mapped = {feature["properties"]["ine"] for feature in geo["features"]}
     joined = joined.loc[joined[ANCESTRY_PREDICTOR].between(0, 100) & joined.ine.isin(mapped)]
     if len(joined) < k:
