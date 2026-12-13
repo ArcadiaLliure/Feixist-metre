@@ -20,6 +20,8 @@ METADATA = SOURCE_DIR / "generations-2025.json"
 AGE_LABELS = [f"de {a} a {a+4} años" for a in range(0, 85, 5)] + ["85 años o más"]
 AGE_MIDPOINTS = np.arange(2, 88, 5)
 CENSUS_YEARS = (2001, 2011, 2021, 2022, 2023, 2024, 2025)
+ANCESTRY_PREDICTOR = "pct_ascendents_resta_espanya"
+ANCESTRY_LABEL = "Ascendents de la resta d’Espanya (estimació)"
 PREDICTORS = {
     "pct_g0": "G0 · Nascuts a la resta d'Espanya (observat)",
     "pct_g1": "G1 · Almenys un progenitor (estimació)",
@@ -223,6 +225,24 @@ def load_generations(territory, path=SNAPSHOT, metadata_path=METADATA):
     keys = territory[["ine", "municipality"]].copy()
     keys["name_key"] = keys.municipality.map(name_key)
     return keys.merge(data, on="name_key", how="left", validate="one_to_one").drop(columns="name_key"), metadata
+
+
+def ancestry_correlations(sample, estimates, geo, k, weighted, basic, counties, extras):
+    """Correlate central G1+G2, excluding G0, using the active map settings."""
+    from .hypotheses import adjusted_correlations
+
+    joined = sample.merge(estimates[["ine", "pct_g1", "pct_g2"]], on="ine",
+                          how="left", validate="one_to_one")
+    joined[ANCESTRY_PREDICTOR] = joined["pct_g1"] + joined["pct_g2"]
+    mapped = {feature["properties"]["ine"] for feature in geo["features"]}
+    joined = joined.loc[joined[ANCESTRY_PREDICTOR].between(0, 100) & joined.ine.isin(mapped)]
+    if len(joined) < k:
+        raise ValueError("No hi ha prou municipis amb estimació per a la finestra seleccionada.")
+    local, global_values = adjusted_correlations(
+        joined, geo, k, weighted, basic, counties, extras,
+        predictors=(ANCESTRY_PREDICTOR,),
+    )
+    return local[["ine", ANCESTRY_PREDICTOR]], global_values[ANCESTRY_PREDICTOR], len(joined)
 
 
 if __name__ == "__main__":

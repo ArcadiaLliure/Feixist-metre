@@ -1,7 +1,8 @@
 import unittest
 import numpy as np
 from feixistometre.hypotheses import analysis_frame, adjusted_correlations, partial_vector, MAP_PREDICTORS
-from feixistometre.adjusted_story import adjusted_story
+from feixistometre.adjusted_story import LABELS, adjusted_story
+from feixistometre.generations import ANCESTRY_LABEL, ANCESTRY_PREDICTOR, ancestry_correlations
 from feixistometre.story import story_html
 from test_hypotheses import fixture
 
@@ -31,6 +32,37 @@ class AdjustedMapsTests(unittest.TestCase):
         self.assertEqual(len(payload["geo"]["features"][0]["properties"]["states"]),4)
         self.assertIn("Mediana dels valors locals",story_html(payload))
         self.assertIn("Correlació ajustada",payload["geo"]["features"][0]["properties"]["states"][0]["popup"])
+
+    def test_ancestry_is_fifth_map_and_excludes_g0(self):
+        e, p, geo = fixture()
+        sample = analysis_frame(e, p)
+        estimates = sample[["ine"]].assign(
+            pct_g0=95, pct_g1=.5 * sample.vote_pct, pct_g2=.25 * sample.vote_pct,
+        )
+        estimates.loc[0, "pct_g2"] = np.nan
+        ancestry, r, n = ancestry_correlations(
+            sample, estimates, geo, 10, True, False, False, (),
+        )
+        self.assertEqual(n, len(sample) - 1)
+        self.assertAlmostEqual(r, 1)
+        self.assertNotIn(sample.ine.iloc[0], set(ancestry.ine))
+        local, values = adjusted_correlations(sample, geo, k=10)
+        before = adjusted_story(geo, local, values)
+        story = adjusted_story(
+            geo, local.merge(ancestry, on="ine", how="left"),
+            {**values, ANCESTRY_PREDICTOR: r},
+            labels={**LABELS, ANCESTRY_PREDICTOR: ANCESTRY_LABEL},
+            notes={ANCESTRY_PREDICTOR: "2025 · G1+G2. No és una dada censal."},
+        )
+        self.assertEqual(story["chapters"][:4], before["chapters"])
+        self.assertEqual(story["chapters"][4]["name"], ANCESTRY_LABEL)
+        self.assertIn("No és una dada censal", story["chapters"][4]["description"])
+        states = story["geo"]["features"][0]["properties"]["states"]
+        self.assertEqual(states[:4], before["geo"]["features"][0]["properties"]["states"])
+        self.assertIsNone(states[4]["value"])
+        self.assertIn("No és una dada censal", states[4]["popup"])
+        with self.assertRaisesRegex(ValueError, "No hi ha prou municipis"):
+            ancestry_correlations(sample, estimates, geo, len(sample), False, False, False, ())
 
 if __name__=="__main__":
     unittest.main()

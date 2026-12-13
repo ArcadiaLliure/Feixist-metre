@@ -12,9 +12,10 @@ def finite(value):
 def display(value):
     return f"{value:+.3f}".replace(".",",") if value is not None else "Sense dades"
 
-def adjusted_story(geo, local, global_values, selected=(), scope_label="", labels=None):
+def adjusted_story(geo, local, global_values, selected=(), scope_label="", labels=None, notes=None):
     labels = LABELS if labels is None else labels
     order = tuple(labels)
+    notes = notes or {}
     lookup=local.set_index("ine").to_dict("index")
     chapters=[]
     for col in order:
@@ -24,6 +25,8 @@ def adjusted_story(geo, local, global_values, selected=(), scope_label="", label
                          "source":"Correlació parcial ajustada" + (" · " + scope_label if scope_label else ""),
                          "description":("Vermell: correlació més positiva amb la resta d’Espanya. Blau: correlació més positiva amb l’estranger."
                                         if delta else "Vermell: associació positiva. Blau: associació negativa. Blanc: associació pròxima a zero.")})
+        if col in notes:
+            chapters[-1]["description"] += " " + notes[col]
     features=[]
     for f in geo["features"]:
         p=f["properties"]
@@ -36,6 +39,8 @@ def adjusted_story(geo, local, global_values, selected=(), scope_label="", label
             popup+=f"<div style='margin-top:8px'><b>{'Diferència ajustada Δr' if col=='delta_r' else 'Correlació ajustada r'}: {score}</b></div>"
             if col=="delta_r":
                 popup+=f"<div>Resta d'Espanya: {display(finite(row.get('pct_born_rest_spain')))}</div><div>Estranger: {display(finite(row.get('pct_born_abroad')))}</div>"
+            if col in notes:
+                popup += f"<div>{escape(notes[col])}</div>"
             states.append({"value":v,"score":score,"popup":popup,"fill":correlation_color(v,2 if col=="delta_r" else 1)})
         features.append({"type":"Feature","geometry":f["geometry"],"properties":{
             "ine":p["ine"],"municipality":p["municipality"],"county":p["county"],
