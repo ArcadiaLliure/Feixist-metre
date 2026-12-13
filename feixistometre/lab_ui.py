@@ -9,12 +9,13 @@ from .birthplace_series import AGES, YEARS, SOURCE_URL, age_structure
 from .birthplace_lab import AGE_CONTROLS, scoped_frame, compare_scopes
 from .demography import SOURCE_YEAR
 from .generation_lab import cached_generations, render_generations
-from .generations import ANCESTRY_LABEL, ANCESTRY_PREDICTOR, MODEL_YEAR, CED_URL, ancestry_correlations, load_parent_counts
+from .generations import ANCESTRY_LABEL, ANCESTRY_PREDICTOR, MODEL_YEAR, CED_URL, PARENT_COLUMNS, ancestry_correlations, load_parent_counts
 from .hypotheses import (PREDICTORS, MAP_PREDICTORS, analysis_frame, global_correlations,
                          regression, model_sample, add_density, residual_moran,
                          adjusted_correlations)
 from .adjusted_story import LABELS, adjusted_story, display, finite, fold_story_alternatives
 from .story import story_html
+from .vote_scenario import attach_vote_scenarios
 
 @st.cache_data(show_spinner=False)
 def cached_ancestry(sample, territory, geo, k, weighted, controls, counties, extras, parent_count):
@@ -66,6 +67,7 @@ def origin_map_methodology(election_source, denominator, weighted, k):
             f"Ascendència estimada: escenari central de {MODEL_YEAR}, agregat per cohorts de residents nascuts a Catalunya i dividit pel total de residents del municipi. No hi ha dades de famílies enllaçades ni validació municipal del model. G1 té almenys un progenitor nascut a la resta de l’Estat; G2 té tots dos pares nascuts a Catalunya i almenys un avi o àvia de la resta de l’Estat. G1 i G2 no se solapen.",
             "Nombre de progenitors: si p és la probabilitat calibrada per cohort i h el paràmetre d’homogàmia, P(2) = hp + (1−h)p²; P(1) = 2(1−h)p(1−p); P(0) = h(1−p) + (1−h)(1−p)². Les tres categories sumen la població nascuda a Catalunya.",
             f"Indicador electoral: 100 × vots de les candidatures seleccionades ÷ {vote_base}. El nom de l’indicador no és una classificació oficial ni una etiqueta individual de votants.",
+            "Escenari de vot: si y és el vot observat i p el pes del grup entre els residents, s’assumeix que el grup representa una fracció p dels vots vàlids. El suport simulat és y + (1−p) × el diferencial triat, limitat pels totals. El rang mostra els repartiments compatibles amb aquest supòsit, no un interval de confiança.",
             f"Correlació local: Pearson entre els residus d’ajustar el vot i la proporció demogràfica als controls actius, dins dels {k} municipis més propers amb dades. Sense controls, és Pearson brut. La global usa tota la mostra disponible. {weight} Les finestres se solapen i no es calculen proves de significació local.",
         ],
         "links": links,
@@ -196,6 +198,27 @@ def render_lab(mm,population,geo,denominator,selected,election_label,*,election_
         selectorLabel="Població comparada",
         methodology=origin_map_methodology(election_source, denominator, weighted, k),
     )
+    # The full electoral margins, not the complete-case correlation sample.
+    # No counterfactual for historical or age slices (e.g. residents aged 0–19).
+    if scope == "Total actual":
+        shares = population.set_index("ine")[[REST_BIRTHS]].copy()
+        try:
+            estimates, _ = cached_generations(population)
+            g = estimates.set_index("ine")
+            shares["base"] = g["pct_g1"] + g["pct_g2"]
+            # Separate option within the scenario, without changing correlation measures.
+            shares["g012"] = g["pct_g012"]
+        except (OSError, ValueError):
+            pass
+        try:
+            parents = load_parent_counts(population).set_index("ine")
+            for count, column in PARENT_COLUMNS.items():
+                variant = f"{ANCESTRY_PREDICTOR}_{count}"
+                if variant in alternatives:
+                    shares[variant] = parents[column]
+        except (OSError, ValueError):
+            pass
+        attach_vote_scenarios(payload, combined, mm, shares)
     payload["storageKey"] = "feixistometre:correlacions-ajustades:v2"
     payload["previousStorage"] = {"key": "feixistometre:correlacions-ajustades:v1",
                                   "stages": [0, combined, 1, 2, combined],

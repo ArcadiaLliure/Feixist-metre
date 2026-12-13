@@ -7,6 +7,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from test_story import fixture
 import copy
 from html import escape
+from feixistometre.vote_scenario import attach_vote_scenarios
 from feixistometre.story import build_story, story_html
 from feixistometre.adjusted_story import adjusted_story, fold_story_alternatives, LABELS
 import pandas as pd
@@ -176,6 +177,10 @@ def check_combined_origin(browser):
     local = pd.DataFrame([{"ine": f["properties"]["ine"], **values} for f in geo["features"]])
     payload = adjusted_story(geo, local, values, labels=labels)
     fold_story_alternatives(payload, 3, "Ascendents", {"rest": labels["rest"]})
+    ids = [f["properties"]["ine"] for f in geo["features"]]
+    election = pd.DataFrame({"ine": ids, "valid": 100, "group_votes": 30})
+    shares = pd.DataFrame({"g012": 40., "base": 25., "rest": 15.}, index=ids)
+    attach_vote_scenarios(payload, 3, election, shares)
     stage = payload["chapters"][3]
     stage.update(fixedTitle="Mapa de naixement i ascendència", selectorLabel="Població comparada",
                  methodology={"disclaimer": "Correlació no implica causalitat.",
@@ -211,6 +216,23 @@ def check_combined_origin(browser):
     frame = page.frames[1]
     frame.wait_for_function("document.querySelector('#story').dataset.stage==='3'")
     assert frame.get_by_label("Població comparada").input_value() == "base"
+    before = frame.evaluate("({id:L.stamp(map),zoom:map.getZoom(),stage:active})")
+    frame.get_by_role("button", name="Escenari de vot").click()
+    stat = frame.locator("#step-3 .chapter-stat")
+    assert "30 %" in stat.inner_text()
+    assert frame.get_by_label("Grup simulat").input_value() == "g012"
+    frame.get_by_label("Diferència de suport que suposem").select_option("4")
+    assert "42 %" in stat.inner_text()
+    assert frame.locator("#upper").inner_text() == "100%"
+    assert before == frame.evaluate("({id:L.stamp(map),zoom:map.getZoom(),stage:active})")
+    frame.evaluate("polygons.getLayers()[0].openPopup()")
+    assert "Rang compatible" in frame.locator(".leaflet-popup-content").inner_text()
+    page.reload(wait_until="load")
+    frame = page.frames[1]
+    frame.wait_for_function("document.querySelector('#story').dataset.stage==='3'")
+    assert frame.get_by_label("Diferència de suport que suposem").input_value() == "4"
+    frame.get_by_role("button", name="Correlació", exact=True).click()
+    assert "-0,100" in frame.locator("#step-3 .chapter-stat").inner_text()
     assert not errors, errors
     page.close()
 

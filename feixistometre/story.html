@@ -17,6 +17,12 @@
 #source{font-size:11px;color:#5b626a}
 #steps{min-width:0}
 .map-variant{display:grid;gap:6px;font-size:13px;font-weight:650;margin:6px 0 2px}
+.map-variant[hidden]{display:none}
+.map-subtabs{display:flex;gap:6px;margin:6px 0}
+.map-subtabs button{flex:1;font:inherit;font-weight:650;padding:7px;border:1px solid #aeb8c3;border-radius:6px;background:#fff;cursor:pointer}
+.map-subtabs button[aria-pressed="true"]{background:#e8eef5;border-color:#516b89;color:#243b58}
+.map-scenario label{display:grid;gap:4px;margin:8px 0;font-size:13px;font-weight:650}
+.map-scenario select{max-width:100%;font:inherit;padding:6px}
 .map-methodology{font-size:13px;border-left:3px solid #8797aa;padding:0 10px;margin:6px 0 12px;color:#374151}
 .map-methodology summary{cursor:pointer;font-weight:650}
 .map-methodology ul{padding-left:20px}
@@ -103,10 +109,11 @@ function restoreStory(){
  return {};
 }
 const savedStory=restoreStory();
-const variants=Object.create(null);
+const variants=Object.create(null), scenarioViews=Object.create(null);
+const scenarioTitle="Escenari de vot (simulació)";
 function saveStory(){
  if(!storageKey)return;
- try{sessionStorage.setItem(storageKey,JSON.stringify({stage:active,variants}));}catch{/* Storage optional. */}
+ try{sessionStorage.setItem(storageKey,JSON.stringify({stage:active,variants,scenarioViews}));}catch{/* Storage optional. */}
 }
 function chapterOf(i){const c=chapters[i];return c.variants?.[variants[i]]?.name?c.variants[variants[i]]:c;}
 function stageName(i){return chapters[i].fixedTitle??chapterOf(i).name;}
@@ -123,13 +130,57 @@ function addMethodology(panel, data){
  }
  details.append(list);box.append(details);panel.append(box);
 }
+function voteScenarioControls(panel, base, i, update){
+ const [normal, scenario]=["Correlació","Escenari de vot"].map(label=>element("button","",label));
+ const tabs=element("div","map-subtabs");
+ for(const button of [normal,scenario]){button.type="button";tabs.append(button);}
+ panel.append(tabs);
+ const settings=element("div","map-scenario"), groups=element("select"), gaps=element("select");
+ const config=base.voteScenario, saved=savedStory.scenarioViews?.[i];
+ const labels={base:base.variants?.base.label??base.name,g012:"Nascuts a la resta de l’Estat + ascendents (G0+G1+G2)"};
+ for(const group of config.groups){
+   const option=element("option","",labels[group]??base.variants?.[group]?.label??"Nascuts a la resta de l’Estat espanyol");
+   option.value=group;groups.append(option);
+ }
+ config.gaps.forEach((gap,index)=>{
+   const label=gap===0?"0 pp · mateix vot que la resta":(gap>0?"+":"−")+Math.abs(gap)+" pp respecte de la resta";
+   const option=element("option","",label);option.value=index;gaps.append(option);
+ });
+ const zero=config.gaps.indexOf(0);
+ const view=scenarioViews[i]={enabled:saved?.enabled===true,
+   group:config.groups.includes(saved?.group)?saved.group:(config.groups.includes("g012")?"g012":config.groups[0]),
+   gap:Number.isInteger(saved?.gap)&&config.gaps[saved.gap]!==undefined?saved.gap:zero};
+ groups.value=view.group;gaps.value=String(view.gap);
+ const groupLabel=element("label","","Grup simulat"),gapLabel=element("label","","Diferència de suport que suposem");
+ groupLabel.append(groups);gapLabel.append(gaps);
+ settings.append(groupLabel,gapLabel);panel.append(settings);
+ function sync(){normal.setAttribute("aria-pressed",String(!view.enabled));scenario.setAttribute("aria-pressed",String(view.enabled));settings.hidden=!view.enabled;}
+ normal.addEventListener("click",()=>{view.enabled=false;sync();update();});
+ scenario.addEventListener("click",()=>{view.enabled=true;sync();update();});
+ groups.addEventListener("change",()=>{view.group=groups.value;update();});
+ gaps.addEventListener("change",()=>{view.gap=Number(gaps.value);update();});
+ sync();
+}
 const panels=[],buttons=[],statNodes=[],sources=[];
+const scenarioDescription="Quin percentatge dels vots vàlids aniria a les candidatures seleccionades si només votés aquest grup i mantingués el suport que li suposem? És una simulació, no una estimació del vot real. Prenem el pes del grup entre tots els residents com a aproximació del seu pes entre els vots vàlids. El supòsit pot no complir-se per l’edat, la nacionalitat o la participació. Si el diferencial triat és incompatible amb el recompte, s’aplica el més proper que hi encaixa.";
+
 chapters.forEach((base,i)=>{
  if(base.variants)variants[i]=Object.hasOwn(base.variants,savedStory.variants?.[i])?savedStory.variants[i]:"base";
  const c=chapterOf(i);
  const panel=element("section","step");panel.dataset.index=i;panel.id="step-"+i;
  const heading=element("h2","",stageName(i)), description=element("p","",c.description);
  panel.append(element("div","eyebrow","Etapa "+(i+1)+" / "+chapters.length),heading);
+ let correlationSelector;
+ function refreshPanel(){
+   const next=chapterOf(i), sim=scenarioViews[i]?.enabled;
+   if(correlationSelector)correlationSelector.hidden=Boolean(sim);
+   heading.textContent=stageName(i);
+   description.textContent=sim?scenarioDescription:next.description;
+   sources[i].textContent=sim?scenarioTitle:next.source;
+   refreshStats();
+   if(active===i)setStage(i,true);else saveStory();
+ }
+ if(base.voteScenario)voteScenarioControls(panel,base,i,refreshPanel);
  if(base.variants){
    const label=element("label","map-variant",base.selectorLabel??"Progenitors nascuts a la resta d’Espanya");
    const select=element("select");
@@ -140,19 +191,17 @@ chapters.forEach((base,i)=>{
    select.value=variants[i];
    select.addEventListener("change",()=>{
      variants[i]=select.value;
-     const next=chapterOf(i);
-     heading.textContent=stageName(i);description.textContent=next.description;sources[i].textContent=next.source;
-     buttons[i].title=stageName(i);buttons[i].setAttribute("aria-label",stageName(i));
-     refreshStats();
-     if(active===i)setStage(i,true);else saveStory();
+     refreshPanel();
    });
+   correlationSelector=label;label.hidden=Boolean(scenarioViews[i]?.enabled);
    label.append(select);panel.append(label);
  }
+ if(scenarioViews[i]?.enabled)description.textContent=scenarioDescription;
  panel.append(description);
  const stat=element("div","chapter-stat");panel.append(stat);statNodes.push(stat);
  if(base.methodology)addMethodology(panel,base.methodology);
  if(c.selected.length)panel.append(element("small","","Candidatures: "+c.selected.join(", ")));
- const source=element("small","",c.source);sources.push(source);
+ const source=element("small","",scenarioViews[i]?.enabled?scenarioTitle:c.source);sources.push(source);
  panel.append(source,element("div","",i<chapters.length-1?"↓ Continua fent scroll":"↑ Torna enrere fent scroll"));
  steps.append(panel);panels.push(panel);
  const button=element("button","",String(i+1));button.type="button";button.title=stageName(i);button.setAttribute("aria-label",stageName(i));
@@ -167,7 +216,27 @@ map.getContainer().addEventListener("wheel", event => {
 },{passive:false});
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
 let active=-1, selection=null, clearMarker=null, previousView=null;
-function stateOf(feature,i){const s=feature.properties.states[i];return s.variants?.[variants[i]]??s;}
+const scenarioFormat=new Intl.NumberFormat("ca-ES",{maximumFractionDigits:1});
+const simPct=value=>scenarioFormat.format(value)+" %";
+function stateOf(feature,i){
+ const s=feature.properties.states[i], view=scenarioViews[i];
+ if(!view?.enabled)return s.variants?.[variants[i]]??s;
+ const row=s.voteScenarios?.[view.group];
+ if(!row)return {score:"Sense dades per simular",fill:"#b8c5cc"};
+ const value=row.estimates[view.gap], shade=Math.round(255-2.55*value);
+ return {...row,value,score:simPct(value)+" · simulació",fill:`rgb(${shade},${shade},${shade})`};
+}
+function popupFor(feature,i){
+ const s=stateOf(feature,i);
+ if(!scenarioViews[i]?.enabled)return s.popup;
+ const box=element("div");
+ box.append(element("h3","",feature.properties.municipality),element("p","","Escenari: "+s.score));
+ if(Number.isFinite(s.value))box.append(
+   element("p","","Vot municipal observat: "+simPct(s.observed)),
+   element("p","","Pes del grup entre els residents (proxy): "+simPct(s.share)),
+   element("p","","Rang compatible amb aquest pes: "+simPct(s.lower)+" – "+simPct(s.upper)+" (no és un interval de confiança)."));
+ return box;
+}
 function isSelected(feature){
  const p=feature.properties;
  return !selection || (selection.type==="municipality" ? p.ine===selection.id : p.county_code===selection.id);
@@ -181,7 +250,7 @@ const polygons=L.geoJSON(geo,{
  style:f=>style(f,0),
  onEachFeature:(f,layer)=>{
    layer.bindTooltip(tooltip(f,0));
-   layer.bindPopup(stateOf(f,0).popup,{maxWidth:300,autoPan:false});
+   layer.bindPopup(popupFor(f,0),{maxWidth:300,autoPan:false});
    layer.on("mouseover",()=>{if(isSelected(f))layer.setStyle({weight:3,color:"#00a6d6",fillOpacity:.95});});
    layer.on("mouseout",()=>layer.setStyle(style(f,Math.max(0,active))));
    layer.on("dblclick",event=>{
@@ -198,6 +267,20 @@ if(polygons.getBounds().isValid())map.fitBounds(polygons.getBounds(),{padding:[1
 function refreshStats(){
  chapters.forEach((_,i)=>{
    const c=chapterOf(i);
+   if(scenarioViews[i]?.enabled){
+     const node=statNodes[i];node.replaceChildren();
+     if(selection)node.append(element("small","",selection.name));
+     let sum=0,lo=0,hi=0,total=0,n=0;
+     for(const f of geo.features){if(!isSelected(f))continue;
+       const s=stateOf(f,i);if(!Number.isFinite(s.value))continue;
+       sum+=s.value*s.weight;lo+=s.lower*s.weight;hi+=s.upper*s.weight;total+=s.weight;n++;
+     }
+     if(total>0)node.append(element("div","number",simPct(sum/total)),
+       element("p","","Simulació · "+n+" municipis amb dades"),
+       element("p","","Rang compatible: "+simPct(lo/total)+" – "+simPct(hi/total)));
+     else node.append(element("p","","Sense dades per simular."));
+     return;
+   }
    if(c.metric==="correlation"){
      const node=statNodes[i];node.replaceChildren();
      let value=c.value;
@@ -227,24 +310,24 @@ function refreshStats(){
 }
 function applyStyles(i){
  polygons.eachLayer(layer=>{
-   const f=layer.feature,s=stateOf(f,i),visible=isSelected(f);
+   const f=layer.feature,visible=isSelected(f);
    layer.setStyle(style(f,i));
    const path=layer.getElement();if(path)path.style.pointerEvents=visible?"":"none";
    if(!visible){layer.closePopup();layer.closeTooltip();}
    layer.setTooltipContent(tooltip(f,i));
    const popup=layer.getPopup();
-   if(popup){layer.setPopupContent(s.popup);}
+   if(popup){layer.setPopupContent(popupFor(f,i));}
  });
 }
 function setStage(i,refresh=false){
  if(i===active&&!refresh)return;active=i;const c=chapterOf(i);
  title.textContent=stageName(i);document.getElementById("chapter-number").textContent="0"+(i+1)+" / 0"+chapters.length;
- const corr=c.metric==="correlation";
+ const sim=scenarioViews[i]?.enabled, corr=c.metric==="correlation"&&!sim;
  document.getElementById("gradient").style.background=corr?"linear-gradient(to right,#2166ac,#f7f7f7,#b2182b)":c.upper>0?"linear-gradient(to right,#fff,#000)":"#fff";
  document.getElementById("lower").textContent=corr?"−"+c.upper:"0%";
  document.getElementById("middle").textContent=corr?"0":"";
- upper.textContent=corr?"+"+c.upper:c.available===0?"—":pct.format(c.upper)+"%";
- source.textContent=c.source+" · Blau grisós: sense dades";
+ upper.textContent=sim?"100%":corr?"+"+c.upper:c.available===0?"—":pct.format(c.upper)+"%";
+ source.textContent=(sim?scenarioTitle+" · % de vots vàlids":c.source)+" · Blau grisós: sense dades";
  applyStyles(i);
  panels.forEach((p,j)=>p.classList.toggle("active",i===j));
  buttons.forEach((b,j)=>{if(i===j)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});

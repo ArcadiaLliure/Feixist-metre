@@ -112,3 +112,11 @@ python -m unittest discover -s tests
 ```
 
 El desplegament llegeix `data/demography/generations-2025.csv` i `generations-2025.json` (paràmetres, marges calibrats i agregats per escenari); no necessita el fitxer original. Les estimacions només utilitzen les estadístiques agregades per edat i lloc de naixement.
+
+### Escenari de vot del grup (simulació, no predicció)
+
+El mapa d’origen del carrusel té una subpestanya d’escenaris per al total actual (2025). Reutilitza les candidatures i l’elecció actives. Sempre calcula sobre **vots vàlids** (inclosos els blancs), encara que el mapa de correlacions utilitzi una altra base. Permet escollir G0, G1+G2, G0+G1+G2 o 0/1/2 progenitors, amb les mateixes definicions demogràfiques que abans. No aplica controls de regressió, ni usa Pearson com si fos una probabilitat.
+
+Amb `y` com a fracció municipal observada de vot al conjunt de candidatures i `p` com a fracció del grup entre els residents (proxy de la fracció entre vots vàlids), s’imposa `y = p·g + (1−p)·r`, on `g` és el suport del grup i `r` el de la resta. El selector fixa una diferència hipotètica `d = g−r` de 0, ±10 o ±20 punts percentuals. La simulació parteix de `g = y + (1−p)·d` i la limita al rang compatible amb els marges: `[max(0,(y−1+p)/p), min(1,y/p)]`. Si s’arriba al límit, la diferència efectiva pot ser menor que la demanada. Amb 0 pp, el mapa reprodueix el resultat municipal dels vots vàlids allà on hi ha grup i dades. Els agregats es ponderen per `p × vots vàlids`, només sobre municipis coberts. El rang **no és un interval de confiança** i no inclou l’error de la proxy ni del model d’ascendència. Si `p=0` o les dades són absents o invàlides, no es pinta el municipi.
+
+El cens demogràfic d’Idescat i el model del CED (a dalt) descriuen residents, no electors ni votants. L’edat, la nacionalitat i la participació fan que aquests universos difereixin. Ni els marges municipals ni la correlació identifiquen les preferències del grup. No es prediu què passaria si canviessin la participació, l’oferta electoral o les preferències. Per estimar el vot real caldria una font independent que creués el grup amb el vot o la intenció de vot. Referència dels límits per marges: [Duncan i Davis (1953), *An Alternative to Ecological Correlation*](https://doi.org/10.2307/2088122).
