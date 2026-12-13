@@ -168,6 +168,51 @@ def check_variant(browser):
     page.close()
 
 
+def check_combined_origin(browser):
+    geo, *_ = search_fixture()
+    labels = {"native": "Nascuts a Catalunya", "abroad": "A l’estranger", "delta_r": "Diferència",
+              "ancestry": "Ascendents", "rest": "Nascuts a la resta", "outside": "Nascuts fora"}
+    values = dict(zip(labels, [0.1, 0.2, 0.3, -0.1, 0.45, 0.2], strict=True))
+    local = pd.DataFrame([{"ine": f["properties"]["ine"], **values} for f in geo["features"]])
+    payload = adjusted_story(geo, local, values, labels=labels)
+    fold_story_alternatives(payload, 3, "Ascendents", {"rest": labels["rest"], "outside": labels["outside"]})
+    stage = payload["chapters"][3]
+    stage.update(fixedTitle="Mapa de naixement i ascendència", selectorLabel="Població comparada",
+                 methodology={"disclaimer": "Correlació no implica causalitat.",
+                              "paragraphs": ["Pearson sobre municipis."],
+                              "links": [{"label": "Idescat", "url": "https://www.idescat.cat/"}]})
+    payload["storageKey"] = "browser-combined-v2"
+    payload["previousStorage"] = {"key": "browser-combined-v1", "stages": [0, 3, 1, 2, 3],
+                                  "variantStage": 3, "variantFrom": 4,
+                                  "birthStage": 1, "birthVariant": "rest"}
+    wrapper = '<iframe style="width: 1190px;height:780px;border:0" sandbox="allow-scripts allow-same-origin" srcdoc="' + escape(story_html(payload), quote=True) + '"></iframe>'
+    page = browser.new_page(viewport={"width":1200,"height":800}, reduced_motion="reduce")
+    page.route("https://maps.test/combined", lambda route: route.fulfill(status=200, body=wrapper, content_type="text/html; charset=utf-8"))
+    page.add_init_script("if (!sessionStorage.getItem('browser-combined-v1')) sessionStorage.setItem('browser-combined-v1', JSON.stringify({stage:1}));")
+    prepare_page(page)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto("https://maps.test/combined", wait_until="load")
+    frame = page.frames[1]
+    frame.wait_for_function("document.querySelector('#story').dataset.stage==='3'")
+    select = frame.get_by_label("Població comparada")
+    assert select.input_value() == "rest"
+    assert frame.locator("#title").inner_text() == stage["fixedTitle"]
+    assert "+0,450" in frame.locator("#step-3 .chapter-stat").inner_text()
+    select.select_option("outside")
+    assert frame.locator("#story").get_attribute("data-stage") == "3"
+    assert frame.locator("#title").inner_text() == stage["fixedTitle"]
+    assert "+0,200" in frame.locator("#step-3 .chapter-stat").inner_text()
+    frame.get_by_text("Fonts, càlculs i límits").click()
+    assert frame.get_by_role("link",name="Idescat").is_visible()
+    page.reload(wait_until="load")
+    frame = page.frames[1]
+    frame.wait_for_function("document.querySelector('#story').dataset.stage==='3'")
+    assert frame.get_by_label("Població comparada").input_value() == "outside"
+    assert not errors, errors
+    page.close()
+
+
 with TemporaryDirectory() as tmp:
     path=Path(tmp)/"story.html"
     path.write_text(story_html(build_story(*search_fixture(),relative=False)),encoding="utf-8")
@@ -182,5 +227,6 @@ with TemporaryDirectory() as tmp:
             check(page)
             assert not errors, errors
         check_variant(browser)
+        check_combined_origin(browser)
         browser.close()
 print("Scrollytelling: variants in place and restored after iframe reload")

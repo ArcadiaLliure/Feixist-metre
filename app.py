@@ -62,6 +62,7 @@ with st.sidebar:
 mm = c = d = None
 selected = []
 election_label = ""
+election_source = ""
 if raw:
     try:
         data = read_election(raw)
@@ -75,7 +76,8 @@ if raw:
             st.sidebar.warning("Sigles no presents: " + ", ".join(sorted(missing)))
         if selected:
             mm, c = indicator(municipal(data, election), territory, selected, DENOMINATORS[den])
-            election_label = str(election) + " · " + str(d.source_url.iloc[0]).split("/")[2] if "://" in str(d.source_url.iloc[0]) else str(election)
+            election_source = str(d.source_url.iloc[0])
+            election_label = str(election) + " · " + election_source.split("/")[2] if "://" in election_source else str(election)
             missing_names = mm.loc[~mm.available, "municipality"].tolist()
             if missing_names:
                 st.sidebar.warning("Sense dades electorals: " + ", ".join(missing_names))
@@ -120,7 +122,7 @@ with atlas_tab:
 
 with lab_tab:
     try:
-        render_lab(mm, population, geo, DENOMINATORS[den], selected, election_label)
+        render_lab(mm, population, geo, DENOMINATORS[den], selected, election_label, election_source=election_source)
     except Exception as e:
         st.error(f"No s'ha pogut calcular el laboratori: {e}")
 

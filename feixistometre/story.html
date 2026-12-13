@@ -17,6 +17,10 @@
 #source{font-size:11px;color:#5b626a}
 #steps{min-width:0}
 .map-variant{display:grid;gap:6px;font-size:13px;font-weight:650;margin:6px 0 2px}
+.map-methodology{font-size:13px;border-left:3px solid #8797aa;padding:0 10px;margin:6px 0 12px;color:#374151}
+.map-methodology summary{cursor:pointer;font-weight:650}
+.map-methodology ul{padding-left:20px}
+.map-methodology a{color:#145d81}
 .map-variant select{width:100%;font:inherit;padding:8px 10px;border:1px solid #aeb8c3;border-radius:6px;background:#fff;color:#20242a}
 .step{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:clamp(14px,2.4vw,36px);border-bottom:1px solid #e1e4e6;opacity:.5;transition:opacity .25s;background:#f8f9fa}
 .step.active{opacity:1;background:#fff}
@@ -76,7 +80,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 "use strict";
-const {chapters,geo,storageKey}=JSON.parse(document.getElementById("data").textContent);
+const {chapters,geo,storageKey,previousStorage}=JSON.parse(document.getElementById("data").textContent);
 const root=document.getElementById("story"), steps=document.getElementById("steps"), nav=document.getElementById("nav");
 const title=document.getElementById("title"), upper=document.getElementById("upper"), source=document.getElementById("source");
 const mobile=()=>window.matchMedia("(max-width:680px)").matches;
@@ -85,7 +89,18 @@ const fmt=new Intl.NumberFormat("ca-ES"), pct=new Intl.NumberFormat("ca-ES",{min
 function element(tag,cls,content){const e=document.createElement(tag);if(cls)e.className=cls;if(content!==undefined)e.textContent=content;return e;}
 function restoreStory(){
  if(!storageKey)return {};
- try{return JSON.parse(sessionStorage.getItem(storageKey)) || {};}catch{return {};}
+ try{
+   const current=JSON.parse(sessionStorage.getItem(storageKey));
+   if(current)return current;
+   if(previousStorage){
+     const old=JSON.parse(sessionStorage.getItem(previousStorage.key));
+     if(old){
+       const choice=old.stage===previousStorage.birthStage?previousStorage.birthVariant:old.variants?.[previousStorage.variantFrom];
+       return {stage:previousStorage.stages[old.stage],variants:{[previousStorage.variantStage]:choice}};
+     }
+   }
+ }catch{/* Storage optional. */}
+ return {};
 }
 const savedStory=restoreStory();
 const variants=Object.create(null);
@@ -94,15 +109,29 @@ function saveStory(){
  try{sessionStorage.setItem(storageKey,JSON.stringify({stage:active,variants}));}catch{/* Storage optional. */}
 }
 function chapterOf(i){const c=chapters[i];return c.variants?.[variants[i]]?.name?c.variants[variants[i]]:c;}
+function stageName(i){return chapters[i].fixedTitle??chapterOf(i).name;}
+function addMethodology(panel, data){
+ const box=element("aside","map-methodology");
+ box.append(element("p","map-disclaimer",data.disclaimer));
+ const details=element("details");details.append(element("summary","","Fonts, càlculs i límits"));
+ details.append(...data.paragraphs.map(p=>element("p","",p)));
+ const list=element("ul");
+ for(const item of data.links){
+   if(!/^https?:\/\//i.test(item.url))continue;
+   const a=element("a","",item.label);a.href=item.url;a.target="_blank";a.rel="noopener noreferrer";
+   const li=element("li");li.append(a);list.append(li);
+ }
+ details.append(list);box.append(details);panel.append(box);
+}
 const panels=[],buttons=[],statNodes=[],sources=[];
 chapters.forEach((base,i)=>{
  if(base.variants)variants[i]=Object.hasOwn(base.variants,savedStory.variants?.[i])?savedStory.variants[i]:"base";
  const c=chapterOf(i);
  const panel=element("section","step");panel.dataset.index=i;panel.id="step-"+i;
- const heading=element("h2","",c.name), description=element("p","",c.description);
+ const heading=element("h2","",stageName(i)), description=element("p","",c.description);
  panel.append(element("div","eyebrow","Etapa "+(i+1)+" / "+chapters.length),heading);
  if(base.variants){
-   const label=element("label","map-variant","Progenitors nascuts a la resta d’Espanya");
+   const label=element("label","map-variant",base.selectorLabel??"Progenitors nascuts a la resta d’Espanya");
    const select=element("select");
    select.dataset.mapVariant=String(i);
    for(const [key,option] of Object.entries(base.variants)){
@@ -112,8 +141,8 @@ chapters.forEach((base,i)=>{
    select.addEventListener("change",()=>{
      variants[i]=select.value;
      const next=chapterOf(i);
-     heading.textContent=next.name;description.textContent=next.description;sources[i].textContent=next.source;
-     buttons[i].title=next.name;buttons[i].setAttribute("aria-label",next.name);
+     heading.textContent=stageName(i);description.textContent=next.description;sources[i].textContent=next.source;
+     buttons[i].title=stageName(i);buttons[i].setAttribute("aria-label",stageName(i));
      refreshStats();
      if(active===i)setStage(i,true);else saveStory();
    });
@@ -121,11 +150,12 @@ chapters.forEach((base,i)=>{
  }
  panel.append(description);
  const stat=element("div","chapter-stat");panel.append(stat);statNodes.push(stat);
+ if(base.methodology)addMethodology(panel,base.methodology);
  if(c.selected.length)panel.append(element("small","","Candidatures: "+c.selected.join(", ")));
  const source=element("small","",c.source);sources.push(source);
  panel.append(source,element("div","",i<chapters.length-1?"↓ Continua fent scroll":"↑ Torna enrere fent scroll"));
  steps.append(panel);panels.push(panel);
- const button=element("button","",String(i+1));button.type="button";button.title=c.name;button.setAttribute("aria-label",c.name);
+ const button=element("button","",String(i+1));button.type="button";button.title=stageName(i);button.setAttribute("aria-label",stageName(i));
  button.addEventListener("click",()=>goTo(i));nav.append(button);buttons.push(button);
 });
 if(!window.L){document.getElementById("map").textContent="No s'ha pogut carregar Leaflet.";throw Error("Leaflet unavailable");}
@@ -208,7 +238,7 @@ function applyStyles(i){
 }
 function setStage(i,refresh=false){
  if(i===active&&!refresh)return;active=i;const c=chapterOf(i);
- title.textContent=c.name;document.getElementById("chapter-number").textContent="0"+(i+1)+" / 0"+chapters.length;
+ title.textContent=stageName(i);document.getElementById("chapter-number").textContent="0"+(i+1)+" / 0"+chapters.length;
  const corr=c.metric==="correlation";
  document.getElementById("gradient").style.background=corr?"linear-gradient(to right,#2166ac,#f7f7f7,#b2182b)":c.upper>0?"linear-gradient(to right,#fff,#000)":"#fff";
  document.getElementById("lower").textContent=corr?"−"+c.upper:"0%";

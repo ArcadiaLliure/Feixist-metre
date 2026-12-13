@@ -9,7 +9,7 @@ from .birthplace_series import AGES, YEARS, SOURCE_URL, age_structure
 from .birthplace_lab import AGE_CONTROLS, scoped_frame, compare_scopes
 from .demography import SOURCE_YEAR
 from .generation_lab import cached_generations, render_generations
-from .generations import ANCESTRY_LABEL, ANCESTRY_PREDICTOR, MODEL_YEAR, ancestry_correlations, load_parent_counts
+from .generations import ANCESTRY_LABEL, ANCESTRY_PREDICTOR, MODEL_YEAR, CED_URL, ancestry_correlations, load_parent_counts
 from .hypotheses import (PREDICTORS, MAP_PREDICTORS, analysis_frame, global_correlations,
                          regression, model_sample, add_density, residual_moran,
                          adjusted_correlations)
@@ -41,7 +41,38 @@ def scatter(frame,column):
         x=column+":Q",y="vote_pct:Q")
     return (points+line).properties(height=280).interactive()
 
-def render_lab(mm,population,geo,denominator,selected,election_label):
+ORIGIN_MAP_TITLE = "Resta de l’Estat espanyol o ascendents resta de l’Estat espanyol"
+REST_BIRTHS = "pct_born_rest_spain"
+FOREIGN_BIRTHS = "pct_born_abroad"
+ORIGIN_DISCLAIMER = ("Associacions municipals, no inferències individuals. L’origen no identifica "
+                     "la nacionalitat, la ideologia ni el vot de ningú. Correlació no implica causalitat.")
+
+
+def origin_map_methodology(election_source, denominator, weighted, k):
+    """Expose the actual sample settings, provenance and limits beside the map."""
+    vote_base = {"valid": "vots vàlids", "turnout": "votants", "census": "cens electoral"}.get(denominator, denominator)
+    links = [
+        {"label": "Idescat · Cens de població CENSPH 535", "url": SOURCE_URL},
+        {"label": "Centre d’Estudis Demogràfics · Origen de la població, p. 16", "url": CED_URL},
+        {"label": "Fitxers de dades i model reproduïble", "url": "https://github.com/ArcadiaLliure/Feixist-metre#model-generacional-g0g1g2-estimació-sintètica"},
+    ]
+    if election_source.startswith(("https://", "http://")):
+        links.insert(0, {"label": "Font de l’elecció seleccionada", "url": election_source})
+    weight = "Ponderació pel denominador electoral." if weighted else "Tots els municipis tenen el mateix pes."
+    return {
+        "disclaimer": ORIGIN_DISCLAIMER,
+        "paragraphs": [
+            "Naixement observat: 100 × residents nascuts al lloc triat ÷ residents del municipi de l’any i la franja seleccionats. Les categories de naixement a la resta de l’Estat i fora de l’Estat són diferents.",
+            f"Ascendència estimada: escenari central de {MODEL_YEAR}, agregat per cohorts de residents nascuts a Catalunya i dividit pel total de residents del municipi. No hi ha dades de famílies enllaçades ni validació municipal del model. G1 té almenys un progenitor nascut a la resta de l’Estat; G2 té tots dos pares nascuts a Catalunya i almenys un avi o àvia de la resta de l’Estat. G1 i G2 no se solapen.",
+            "Nombre de progenitors: si p és la probabilitat calibrada per cohort i h el paràmetre d’homogàmia, P(2) = hp + (1−h)p²; P(1) = 2(1−h)p(1−p); P(0) = h(1−p) + (1−h)(1−p)². Les tres categories sumen la població nascuda a Catalunya.",
+            f"Indicador electoral: 100 × vots de les candidatures seleccionades ÷ {vote_base}. El nom de l’indicador no és una classificació oficial ni una etiqueta individual de votants.",
+            f"Correlació local: Pearson entre els residus d’ajustar el vot i la proporció demogràfica als controls actius, dins dels {k} municipis més propers amb dades. Sense controls, és Pearson brut. La global usa tota la mostra disponible. {weight} Les finestres se solapen i no es calculen proves de significació local.",
+        ],
+        "links": links,
+    }
+
+
+def render_lab(mm,population,geo,denominator,selected,election_label,*,election_source=""):
     st.header("Laboratori d'hipòtesis")
     if mm is None or population is None:
         st.info("Calen dades electorals i demogràfiques.")
@@ -111,12 +142,22 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
                      "de la resta d’Espanya (G1), o amb tots dos pares nascuts a Catalunya i algun "
                      "avi o àvia de la resta d’Espanya (G2). No inclou G0 ni és una dada censal.")
     options = {None: "Ascendents (G1+G2)", 0: "0 progenitors", 1: "1 progenitor", 2: "2 progenitors"}
-    labels = {**LABELS, ANCESTRY_PREDICTOR: ANCESTRY_LABEL}
-    notes = {ANCESTRY_PREDICTOR: ancestry_note}
+    # Keep the separate foreign-birth chapter and Δr; fold the rest-of-Spain
+    # chapter into the selector without recalculating the observed indicators.
+    standalone = {col: label for col, label in LABELS.items() if col != REST_BIRTHS}
+    observed = {
+        REST_BIRTHS: "Nascuts a la resta de l’Estat espanyol",
+        FOREIGN_BIRTHS: "Nascuts fora de l’Estat espanyol",
+    }
+    observed_notes = {
+        REST_BIRTHS: "Dada observada: residents nascuts a Espanya fora de Catalunya, sense estimació de progenitors.",
+        FOREIGN_BIRTHS: "Dada observada: residents nascuts fora d’Espanya; lloc de naixement, no nacionalitat.",
+    }
+    labels = dict(standalone)
+    notes = dict(observed_notes)
     alternatives = {}
-    local[ANCESTRY_PREDICTOR] = np.nan
-    global_values[ANCESTRY_PREDICTOR] = None
     if year == MODEL_YEAR and age == "all":
+        default_label = options[None]
         for count, option in options.items():
             col = ANCESTRY_PREDICTOR if count is None else f"{ANCESTRY_PREDICTOR}_{count}"
             note = ancestry_note if count is None else (
@@ -130,7 +171,7 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
                 ancestry, r, n = cached_ancestry(
                     sample, population, geo, k, weighted, controls, counties, tuple(extras), count,
                 )
-                local = local.drop(columns=col, errors="ignore").merge(
+                local = local.merge(
                     ancestry.rename(columns={ANCESTRY_PREDICTOR: col}), on="ine", how="left", validate="one_to_one",
                 )
                 global_values[col] = r
@@ -143,12 +184,33 @@ def render_lab(mm,population,geo,denominator,selected,election_label):
             notes[col] = note
             if count is not None:
                 alternatives[col] = option
+        labels[REST_BIRTHS] = observed[REST_BIRTHS]
+        alternatives[REST_BIRTHS] = observed[REST_BIRTHS]
     else:
-        notes[ANCESTRY_PREDICTOR] += f" Disponible només per al conjunt de la població de {MODEL_YEAR}."
+        default_label = observed[REST_BIRTHS]
+        labels[REST_BIRTHS] = default_label
+        notes[REST_BIRTHS] += f" Les variants d’ascendència només estan disponibles per al total de {MODEL_YEAR}."
+    # The foreign-birth data are already used by the standalone chapter.
+    # Alias its numeric series only for the option inside the combined chapter.
+    foreign_option = "pct_born_abroad_option"
+    local = local.assign(**{foreign_option: local[FOREIGN_BIRTHS]})
+    global_values[foreign_option] = global_values[FOREIGN_BIRTHS]
+    labels[foreign_option] = alternatives[foreign_option] = observed[FOREIGN_BIRTHS]
+    notes[foreign_option] = observed_notes[FOREIGN_BIRTHS]
     payload = adjusted_story(geo, local, global_values, selected, scope_label, labels=labels, notes=notes)
-    payload["storageKey"] = "feixistometre:correlacions-ajustades:v1"
-    if alternatives:
-        fold_story_alternatives(payload, len(LABELS), options[None], alternatives)
+    combined = len(standalone)
+    fold_story_alternatives(payload, combined, default_label, alternatives)
+    payload["chapters"][combined].update(
+        fixedTitle=ORIGIN_MAP_TITLE,
+        selectorLabel="Població comparada",
+        methodology=origin_map_methodology(election_source, denominator, weighted, k),
+    )
+    payload["storageKey"] = "feixistometre:correlacions-ajustades:v2"
+    payload["previousStorage"] = {"key": "feixistometre:correlacions-ajustades:v1",
+                                  "stages": [0, combined, 1, 2, combined],
+                                  "variantStage": combined, "variantFrom": 4,
+                                  "birthStage": 1, "birthVariant": REST_BIRTHS}
+    local = local.drop(columns=foreign_option)
     components.html(story_html(payload), height=780, scrolling=False)
     st.download_button("Exporta els valors locals",local.merge(sample[["ine","municipality","county"]],on="ine",validate="one_to_one").assign(year=year, age=age).to_csv(index=False).encode("utf-8-sig"),"correlacions_ajustades.csv",key="lab_adjusted_export")
     st.subheader("Comparació del model brut i ajustat")
