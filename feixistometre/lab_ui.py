@@ -145,10 +145,7 @@ def render_lab(mm,population,geo,denominator,selected,election_label,*,election_
     # Keep the separate foreign-birth chapter and Δr; fold the rest-of-Spain
     # chapter into the selector without recalculating the observed indicators.
     standalone = {col: label for col, label in LABELS.items() if col != REST_BIRTHS}
-    observed = {
-        REST_BIRTHS: "Nascuts a la resta de l’Estat espanyol",
-        FOREIGN_BIRTHS: "Nascuts fora de l’Estat espanyol",
-    }
+    observed_rest = "Nascuts a la resta de l’Estat espanyol"
     observed_notes = {
         REST_BIRTHS: "Dada observada: residents nascuts a Espanya fora de Catalunya, sense estimació de progenitors.",
         FOREIGN_BIRTHS: "Dada observada: residents nascuts fora d’Espanya; lloc de naixement, no nacionalitat.",
@@ -184,22 +181,16 @@ def render_lab(mm,population,geo,denominator,selected,election_label,*,election_
             notes[col] = note
             if count is not None:
                 alternatives[col] = option
-        labels[REST_BIRTHS] = observed[REST_BIRTHS]
-        alternatives[REST_BIRTHS] = observed[REST_BIRTHS]
+        labels[REST_BIRTHS] = observed_rest
+        alternatives[REST_BIRTHS] = observed_rest
     else:
-        default_label = observed[REST_BIRTHS]
+        default_label = observed_rest
         labels[REST_BIRTHS] = default_label
         notes[REST_BIRTHS] += f" Les variants d’ascendència només estan disponibles per al total de {MODEL_YEAR}."
-    # The foreign-birth data are already used by the standalone chapter.
-    # Alias its numeric series only for the option inside the combined chapter.
-    foreign_option = "pct_born_abroad_option"
-    local = local.assign(**{foreign_option: local[FOREIGN_BIRTHS]})
-    global_values[foreign_option] = global_values[FOREIGN_BIRTHS]
-    labels[foreign_option] = alternatives[foreign_option] = observed[FOREIGN_BIRTHS]
-    notes[foreign_option] = observed_notes[FOREIGN_BIRTHS]
     payload = adjusted_story(geo, local, global_values, selected, scope_label, labels=labels, notes=notes)
     combined = len(standalone)
-    fold_story_alternatives(payload, combined, default_label, alternatives)
+    if alternatives:
+        fold_story_alternatives(payload, combined, default_label, alternatives)
     payload["chapters"][combined].update(
         fixedTitle=ORIGIN_MAP_TITLE,
         selectorLabel="Població comparada",
@@ -210,7 +201,6 @@ def render_lab(mm,population,geo,denominator,selected,election_label,*,election_
                                   "stages": [0, combined, 1, 2, combined],
                                   "variantStage": combined, "variantFrom": 4,
                                   "birthStage": 1, "birthVariant": REST_BIRTHS}
-    local = local.drop(columns=foreign_option)
     components.html(story_html(payload), height=780, scrolling=False)
     st.download_button("Exporta els valors locals",local.merge(sample[["ine","municipality","county"]],on="ine",validate="one_to_one").assign(year=year, age=age).to_csv(index=False).encode("utf-8-sig"),"correlacions_ajustades.csv",key="lab_adjusted_export")
     st.subheader("Comparació del model brut i ajustat")

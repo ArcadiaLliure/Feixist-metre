@@ -171,11 +171,11 @@ def check_variant(browser):
 def check_combined_origin(browser):
     geo, *_ = search_fixture()
     labels = {"native": "Nascuts a Catalunya", "abroad": "A l’estranger", "delta_r": "Diferència",
-              "ancestry": "Ascendents", "rest": "Nascuts a la resta", "outside": "Nascuts fora"}
-    values = dict(zip(labels, [0.1, 0.2, 0.3, -0.1, 0.45, 0.2], strict=True))
+              "ancestry": "Ascendents", "rest": "Nascuts a la resta"}
+    values = dict(zip(labels, [0.1, 0.2, 0.3, -0.1, 0.45], strict=True))
     local = pd.DataFrame([{"ine": f["properties"]["ine"], **values} for f in geo["features"]])
     payload = adjusted_story(geo, local, values, labels=labels)
-    fold_story_alternatives(payload, 3, "Ascendents", {"rest": labels["rest"], "outside": labels["outside"]})
+    fold_story_alternatives(payload, 3, "Ascendents", {"rest": labels["rest"]})
     stage = payload["chapters"][3]
     stage.update(fixedTitle="Mapa de naixement i ascendència", selectorLabel="Població comparada",
                  methodology={"disclaimer": "Correlació no implica causalitat.",
@@ -199,16 +199,18 @@ def check_combined_origin(browser):
     assert select.input_value() == "rest"
     assert frame.locator("#title").inner_text() == stage["fixedTitle"]
     assert "+0,450" in frame.locator("#step-3 .chapter-stat").inner_text()
-    select.select_option("outside")
+    assert select.locator("option").all_text_contents() == ["Ascendents", "Nascuts a la resta"]
+    assert frame.locator("#nav button").nth(1).get_attribute("aria-label") == "A l’estranger"
+    select.select_option("base")
     assert frame.locator("#story").get_attribute("data-stage") == "3"
     assert frame.locator("#title").inner_text() == stage["fixedTitle"]
-    assert "+0,200" in frame.locator("#step-3 .chapter-stat").inner_text()
+    assert "-0,100" in frame.locator("#step-3 .chapter-stat").inner_text()
     frame.get_by_text("Fonts, càlculs i límits").click()
     assert frame.get_by_role("link",name="Idescat").is_visible()
     page.reload(wait_until="load")
     frame = page.frames[1]
     frame.wait_for_function("document.querySelector('#story').dataset.stage==='3'")
-    assert frame.get_by_label("Població comparada").input_value() == "outside"
+    assert frame.get_by_label("Població comparada").input_value() == "base"
     assert not errors, errors
     page.close()
 
